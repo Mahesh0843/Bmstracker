@@ -44,6 +44,7 @@ TIME_RE = re.compile(r"\b(\d{1,2}:\d{2}\s?[AP]M)\b", re.I)
 BLOCK_MARKERS = (
     "access denied", "attention required", "verify you are human",
     "just a moment", "are you a robot", "request blocked", "captcha",
+    "you have been blocked", "you are unable to access", "cloudflare ray id",
 )
 
 
