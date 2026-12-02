@@ -28,5 +28,7 @@
   "auto_open_browser": false,
   "headless": true,
   "browser_channel": "",
-  "proxy_url": ""
+  "proxy_url": "",
+  "watch_new_movies": true,
+  "movies_check_every": 3
 }

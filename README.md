@@ -127,3 +127,7 @@ curl -fsSL https://raw.githubusercontent.com/Mahesh0843/bmstracker/main/deploy/s
   TELEGRAM_BOT_TOKEN=123:abc TELEGRAM_ADMIN_ID=111 bash
 ```
 Installs Docker, clones the repo, writes `.env`, tests BookMyShow access, then starts the bot.
+
+## New-movie alerts
+
+Every ~3 check rounds the tracker also scans BookMyShow's Hyderabad movie list. When a movie appears that wasn't there before, subscribers get a 🆕 alert with the booking link. The first scan only records a baseline. Turn off with `"watch_new_movies": false`; change frequency with `movies_check_every`.

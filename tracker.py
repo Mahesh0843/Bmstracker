@@ -459,6 +459,60 @@ def summary_line(cfg, results):
     return "\n".join(lines)
 
 
+# ------------------------------------------------------- new movie watcher
+MOVIES_JS = r"""
+() => {
+  const out = {};
+  for (const a of document.querySelectorAll('a[href*="/movies/"]')) {
+    const m = a.href.match(/\/movies\/[^/]+\/([^/?#]+)\/(ET\d+)/i);
+    if (!m) continue;
+    const id = m[2].toUpperCase();
+    const txt = (a.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+    const title = txt.find(t => t.length > 2 && !/^(\d|UA|A$|U$|S$|\u2605)/.test(t) && !/votes|%|interested/i.test(t));
+    if (!out[id] || (title && !out[id].title))
+      out[id] = {slug: m[1], title: title || ''};
+  }
+  return out;
+}
+"""
+
+
+def pretty_slug(slug):
+    return " ".join(w.capitalize() for w in slug.split("-"))
+
+
+def check_new_movies(page, cfg, state, first_run):
+    """Watch the Hyderabad movie listing; alert when a movie appears that we
+    haven't seen. First run only records a baseline (no alert spam)."""
+    url = f"https://in.bookmyshow.com/explore/movies-{cfg['city']}"
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(3000)
+        for _ in range(8):
+            page.mouse.wheel(0, 5000)
+            page.wait_for_timeout(500)
+        found = page.evaluate(MOVIES_JS)
+    except Exception as e:
+        log(f"Movie list check failed: {str(e)[:120]}")
+        return
+    if not found:
+        log("Movie list: nothing parsed (page blocked or layout changed)")
+        return
+    known = state.setdefault("movies", {})
+    new = {k: v for k, v in found.items() if k not in known}
+    for k, v in found.items():
+        known[k] = v["title"] or pretty_slug(v["slug"])
+    log(f"Movie list: {len(found)} movies, {len(new)} new")
+    if first_run or not state.get("movies_baselined"):
+        state["movies_baselined"] = True
+        return
+    for k, v in new.items():
+        title = v["title"] or pretty_slug(v["slug"])
+        link = f"https://in.bookmyshow.com/movies/{cfg['city']}/{v['slug']}/{k}"
+        send_alert(cfg, f"🆕 New movie listed in {cfg['city'].title()}: {title}\n\n👉 {link}",
+                   urgent=False)
+
+
 # ------------------------------------------------------------------- main
 def run(args):
     cfg = load_json(CONFIG_PATH, None)
@@ -487,6 +541,7 @@ def run(args):
     fail_streak = 0
     warned_blocked = False
     last_heartbeat = time.time()
+    rounds = 0
 
     with sync_playwright() as pw:
         launch = dict(
@@ -524,6 +579,10 @@ def run(args):
                             for u in dict.fromkeys(opened):
                                 webbrowser.open(u)
                     page.wait_for_timeout(random.randint(2000, 5000))
+
+            rounds += 1
+            if cfg.get("watch_new_movies", True) and rounds % cfg.get("movies_check_every", 3) == 1:
+                check_new_movies(page, cfg, state, first_run)
 
             bad = [r for r in results.values() if r["status"] in ("blocked", "error")]
             fail_streak = fail_streak + 1 if len(bad) == len(results) else 0
