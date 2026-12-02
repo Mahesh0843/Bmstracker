@@ -16,7 +16,11 @@ if ! command -v docker >/dev/null; then
 fi
 command -v git >/dev/null || sudo apt-get install -y git
 
-[ -d "$DIR/.git" ] && git -C "$DIR" pull --ff-only || git clone "$REPO" "$DIR"
+if [ -d "$DIR/.git" ]; then
+  git -C "$DIR" pull --ff-only || echo "git pull failed; continuing with the existing checkout"
+else
+  git clone "$REPO" "$DIR"
+fi
 cd "$DIR"
 
 cat > .env <<ENV
