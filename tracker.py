@@ -548,7 +548,12 @@ def run_reminder_bot(cfg):
 # browser is needed. We identify ourselves honestly via the User-Agent.
 API_BASE = "https://cinemas.bookmyshow.com/api"
 API_UA = "bmstracker/1.0 (personal ticket alert bot)"
-AVAIL_LABEL = {"2": "filling fast"}   # the widget shows every other code as available
+# Checked against BMS seat pages: 0 = "seats are sold out", 1 = "ALMOST FULL".
+AVAIL_LABEL = {"0": "sold out", "1": "almost full", "2": "filling fast", "3": "available"}
+
+
+def bookable(code):
+    return code in ("1", "2", "3")
 
 
 def api_get(path, params, timeout=30):
@@ -589,7 +594,7 @@ def parse_venue_json(data, date, match):
                     "time": s.get("ShowTime", ""),
                     "screen": s.get("ScreenName", ""),
                     "avail": code,
-                    "label": AVAIL_LABEL.get(code, "available"),
+                    "label": AVAIL_LABEL.get(code, f"status {code}"),
                 })
     return "ok", venue_name, shows
 
@@ -623,8 +628,7 @@ def discover_venue_codes(cfg, state):
     for label in missing:
         kws = cfg["venues"][label]
         hits = [v["VenueCode"] for v in venues
-                if any(k in (v.get("VenueName") or "").lower() for k in kws)
-                and "hyderabad" in ((v.get("City") or "") + " " + (v.get("VenueAddress") or "")).lower()]
+                if any(k in (v.get("VenueName") or "").lower() for k in kws)]
         if hits:
             known[label] = hits
             log(f"Discovered venue code(s) for {label}: {hits}")
@@ -642,16 +646,18 @@ def venue_codes(cfg, state):
 
 def fmt_api_shows(shows):
     lines = []
-    for s in sorted(shows, key=lambda s: (s["name"], datetime.strptime(s["time"], "%I:%M %p")
-                                          if TIME_RE.fullmatch(s["time"] or "") else datetime.min)):
+    for s in sorted(shows, key=lambda s: (datetime.strptime(s["time"], "%I:%M %p")
+                                          if TIME_RE.fullmatch(s["time"] or "") else datetime.min,
+                                          s["name"])):
         lines.append(f"{s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
                      f" ({s['label']})")
     return "\n   • " + "\n   • ".join(lines)
 
 
 def diff_api(cfg, state, label, date, res, first_run):
-    """Compare by SessionId. New sessions → alert. Status change on a known
-    session → alert. Returns list of (text, urgent)."""
+    """Compare by SessionId. Returns list of (text, urgent, admin_only).
+    New sessions and sold-out → bookable go to everyone; a show selling out
+    goes to the admin; moves between bookable levels are not reported."""
     key = f"{label}|{date}"
     prev = state.setdefault("api_seen", {}).get(key)
     now = {s["sid"]: s for s in res["shows"]}
@@ -662,16 +668,22 @@ def diff_api(cfg, state, label, date, res, first_run):
         if now:
             head = "✅ Already open" if first_run else "🚨 BOOKINGS OPEN"
             msgs.append((f"{head}: {title}\n🎬 Avengers: Doomsday — {pretty_date(date)}"
-                         f"{fmt_api_shows(now.values())}\n\n👉 {link}", not first_run))
+                         f"{fmt_api_shows(now.values())}\n\n👉 {link}", not first_run, first_run))
     else:
         new = [s for sid, s in now.items() if sid not in prev]
-        changed = [s for sid, s in now.items() if sid in prev and prev[sid] != s["avail"]]
+        reopened = [s for sid, s in now.items()
+                    if sid in prev and not bookable(prev[sid]) and bookable(s["avail"])]
+        sold = [s for sid, s in now.items()
+                if sid in prev and bookable(prev[sid]) and not bookable(s["avail"])]
         if new:
             msgs.append((f"➕ New Doomsday shows at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(new)}\n\n👉 {link}", True))
-        if changed:
-            msgs.append((f"🔄 Availability changed at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(changed)}\n\n👉 {link}", False))
+                         f"{fmt_api_shows(new)}\n\n👉 {link}", True, False))
+        if reopened:
+            msgs.append((f"🚨 TICKETS AVAILABLE again at {title} — {pretty_date(date)}"
+                         f"{fmt_api_shows(reopened)}\n\n👉 {link}", True, False))
+        if sold:
+            msgs.append((f"🔴 Sold out at {title} — {pretty_date(date)}"
+                         f"{fmt_api_shows(sold)}", False, True))
     state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
     return msgs
 
@@ -686,7 +698,7 @@ def api_summary(cfg, results):
                          else f"{pretty_date(date)} · {label}: not yet")
         else:
             nice = {"date_not_open": "date not open yet", "blocked": "⚠️ blocked",
-                    "error": "⚠️ error", "no_code": "venue not on BMS yet"}
+                    "error": "⚠️ error", "no_code": "not tracked yet (no venue code)"}
             lines.append(f"{pretty_date(date)} · {label}: {nice.get(st, st)}")
     return "\n".join(lines)
 
@@ -723,10 +735,11 @@ def run_api(cfg, args):
                 log(f"{label} {pretty_date(date)} → {merged['status']} "
                     f"{len(merged['shows'])} shows {merged.get('detail', '')}")
                 if merged["status"] == "ok":
-                    for text, urgent in diff_api(cfg, state, label, date, merged, first_run):
-                        repeats = cfg.get("repeat_open_alert", 1) if "BOOKINGS OPEN" in text else 1
+                    for text, urgent, admin_only in diff_api(cfg, state, label, date, merged, first_run):
+                        repeats = (cfg.get("repeat_open_alert", 1)
+                                   if ("BOOKINGS OPEN" in text or "AVAILABLE again" in text) else 1)
                         for i in range(max(1, repeats)):
-                            send_alert(cfg, text, urgent=urgent, admin_only=first_run)
+                            send_alert(cfg, text, urgent=urgent, admin_only=admin_only)
                             if i < repeats - 1:
                                 time.sleep(15)
         rounds += 1
