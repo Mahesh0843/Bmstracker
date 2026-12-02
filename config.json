@@ -1,0 +1,32 @@
+{
+  "city": "hyderabad",
+  "movie_slug": "avengers-doomsday",
+  "event_codes": [
+    "ET00439706"
+  ],
+  "dates": [
+    "20261217",
+    "20261218"
+  ],
+  "venues": {
+    "Prasads": [
+      "prasads",
+      "prasad's"
+    ],
+    "Allu Cinemas": [
+      "allu cinemas"
+    ],
+    "AMB Cinemas": [
+      "amb cinemas"
+    ]
+  },
+  "poll_seconds_min": 90,
+  "poll_seconds_max": 180,
+  "heartbeat_hours": 6,
+  "ntfy_topic": "",
+  "repeat_open_alert": 2,
+  "auto_open_browser": false,
+  "headless": true,
+  "browser_channel": "",
+  "proxy_url": ""
+}

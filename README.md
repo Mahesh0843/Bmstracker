@@ -1,0 +1,121 @@
+# Doomsday BookMyShow Tracker: Telegram bot edition
+
+This is a public Telegram bot. Anyone who sends **/start** to it gets an alert the moment **Avengers: Doomsday** bookings open, or new shows are added, at **Prasads, Allu Cinemas (Kokapet) or AMB Cinemas** on **17 and 18 Dec**. It runs 24/7 on a server inside Docker.
+
+## Bot commands
+
+| Command | Who | What |
+|---|---|---|
+| `/start` | anyone | Subscribe and see what's open right now |
+| `/status` | anyone | Current shows at the 3 venues + booking links |
+| `/stop` | anyone | Unsubscribe |
+| `/subs` | admin | Subscriber count |
+
+**What subscribers get:** 🚨 bookings open (sent twice), ➕ new shows added, 📅 a date opens on BMS.
+
+**What only you (the admin) get:** the first snapshot, ⚠️ blocked/error warnings, 💓 a 6-hourly heartbeat with the subscriber count, and a note when someone new subscribes.
+
+Users who block the bot are removed automatically. Subscribers and tracker state live in `./data`, so they survive restarts and redeploys.
+
+---
+
+## 1. Create the bot (2 min)
+
+1. In Telegram, open **@BotFather** → `/newbot` → pick a name and username → copy the **token**.
+2. Still in BotFather, send `/setcommands`, pick your bot, and paste:
+   ```
+   start - Get Doomsday ticket alerts
+   status - What's open right now
+   stop - Stop alerts
+   ```
+3. Message **@userinfobot** to get your own numeric user id. That's your admin id.
+
+## 2. Get a server
+
+You need Linux with **at least 2 GB RAM**, because Chromium is memory-hungry. Pick a server in **India** (Hyderabad or Mumbai region), since BMS is friendlier to Indian IPs.
+
+| Option | Cost | Notes |
+|---|---|---|
+| Oracle Cloud Always Free, `ap-hyderabad-1` | ₹0 | ARM (Ampere A1) instance; the Docker image supports ARM. Free capacity is often "out of host capacity", so keep retrying or use Mumbai |
+| DigitalOcean / AWS Lightsail / Hetzner, Mumbai or Bangalore | ~₹400–500/mo | Ready in a minute. Delete it after the 18th |
+| Raspberry Pi / old PC at home | ₹0 | A home internet IP has the least chance of being blocked |
+
+## 3. Deploy (5 min)
+
+SSH into the server, then:
+
+```bash
+# install Docker (Ubuntu)
+curl -fsSL https://get.docker.com | sh
+
+# copy the doomsday-tracker folder up (scp, or git clone your own repo), then:
+cd doomsday-tracker
+cp .env.example .env
+nano .env                 # paste TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_ID
+
+docker compose build
+```
+
+### Test BEFORE leaving it running: does BMS let this server in?
+
+```bash
+docker compose run --rm tracker python tracker.py --once
+```
+
+- You see venues and showtimes, or `date not open on BMS yet` → ✅ good. Go on to the next step.
+- You see `blocked` or `error` → BMS is blocking this server's IP. Add an **Indian residential proxy** in `.env`:
+  `PROXY_URL=http://user:pass@host:port`
+  Providers like IPRoyal, Smartproxy or Bright Data sell pay-as-you-go plans, and a few hundred MB is enough. Then run the test again.
+- To see exactly what the server sees: `docker compose run --rm tracker python tracker.py --dump`, then open `data/dumps/*.png`.
+
+### Start it
+
+```bash
+docker compose up -d
+docker compose logs -f     # watch it (Ctrl+C just stops watching)
+```
+
+You'll get "👀 Doomsday tracker is live" on Telegram. Now share **t.me/YourBotUsername** with friends and groups.
+
+## Managing it
+
+```bash
+docker compose logs --tail 50     # recent activity
+docker compose restart            # restart
+docker compose down               # stop (keeps subscribers in ./data)
+cat data/subscribers.json         # who's subscribed
+```
+
+After editing `config.json` (venues, dates, poll speed), run `docker compose up -d --build`.
+
+---
+
+## Config (`config.json`)
+
+| Key | Default | |
+|---|---|---|
+| `event_codes` | `["ET00439706"]` | Add the Telugu/Hindi version's `ET00…` code from its BMS URL to track it too |
+| `dates` | 17 and 18 Dec | `YYYYMMDD` |
+| `venues` | Prasads / Allu / AMB | Matching ignores case and looks for the text anywhere in the BMS venue name |
+| `poll_seconds_min/max` | 90 / 180 | Keep ≥ 60 to avoid getting blocked |
+| `repeat_open_alert` | 2 | How many times the 🚨 alert is sent |
+| `heartbeat_hours` | 6 | Admin heartbeat |
+
+Secrets stay in `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_ID`, `PROXY_URL`). Never commit `.env`.
+
+## Run without Docker (optional)
+
+```bash
+pip install -r requirements.txt && python -m playwright install --with-deps chromium
+export TELEGRAM_BOT_TOKEN=... TELEGRAM_ADMIN_ID=...
+python tracker.py
+```
+
+## Tests
+
+Offline tests with a mock BookMyShow page and a mock Telegram API (no network needed):
+
+```bash
+python tests/test_tracker.py   # parser, date-redirect detection, change alerts
+python tests/test_bot.py       # /start /stop /status, broadcast, blocked-user cleanup
+```

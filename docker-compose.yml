@@ -1,0 +1,12 @@
+services:
+  tracker:
+    build: .
+    container_name: doomsday-tracker
+    restart: unless-stopped        # comes back after crashes and server reboots
+    env_file: .env
+    volumes:
+      - ./data:/data               # subscribers.json, state.json, browser profile
+    shm_size: "1gb"                # Chromium needs more shared memory than Docker's default
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
