@@ -20,8 +20,15 @@
       "amb cinemas"
     ]
   },
-  "poll_seconds_min": 90,
-  "poll_seconds_max": 180,
+  "source": "api",
+  "venue_codes": {
+    "Prasads": ["PRHN"],
+    "AMB Cinemas": ["AMBH"]
+  },
+  "movie_match": "doomsday",
+  "discover_every": 72,
+  "poll_seconds_min": 270,
+  "poll_seconds_max": 330,
   "heartbeat_hours": 6,
   "ntfy_topic": "",
   "repeat_open_alert": 2,
@@ -29,8 +36,8 @@
   "headless": true,
   "browser_channel": "",
   "proxy_url": "",
-  "watch_new_movies": true,
+  "watch_new_movies": false,
   "movies_check_every": 3,
-  "bot_only": true,
+  "bot_only": false,
   "reminder_hours": 24
 }

@@ -542,6 +542,231 @@ def run_reminder_bot(cfg):
             last = time.time()
 
 
+# ------------------------------------------------ API mode (no browser)
+# Prasads' own site (prasadz.com) embeds BookMyShow's cinema widget, which
+# reads showtimes from this JSON API. It answers plain requests, so no
+# browser is needed. We identify ourselves honestly via the User-Agent.
+API_BASE = "https://cinemas.bookmyshow.com/api"
+API_UA = "bmstracker/1.0 (personal ticket alert bot)"
+AVAIL_LABEL = {"2": "filling fast"}   # the widget shows every other code as available
+
+
+def api_get(path, params, timeout=30):
+    url = f"{API_BASE}/{path}?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(url, headers={"User-Agent": API_UA,
+                                               "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read()
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        raise ValueError("non-JSON reply (blocked?)")
+
+
+def parse_venue_json(data, date, match):
+    """Pull the shows whose movie name contains `match` out of a
+    getShowtimesByVenue reply. Returns (status, venue_name, shows)."""
+    details = (data or {}).get("ShowDetails") or []
+    if not details:
+        return "date_not_open", "", []
+    sd = details[0]
+    # an unopened date silently returns another day's shows: check the echo
+    if sd.get("Date") != date:
+        return "date_not_open", "", []
+    venue_name = (sd.get("Venues") or {}).get("VenueName", "")
+    shows = []
+    for ev in sd.get("Event") or []:
+        for ch in ev.get("ChildEvents") or []:
+            name = ch.get("EventName", "")
+            if match not in name.lower():
+                continue
+            for s in ch.get("ShowTimes") or []:
+                code = str(s.get("AvailStatus", ""))
+                shows.append({
+                    "sid": str(s.get("SessionId")),
+                    "event_code": ch.get("EventCode", ""),
+                    "name": name,
+                    "time": s.get("ShowTime", ""),
+                    "screen": s.get("ScreenName", ""),
+                    "avail": code,
+                    "label": AVAIL_LABEL.get(code, "available"),
+                })
+    return "ok", venue_name, shows
+
+
+def check_venue_api(code, date, match):
+    try:
+        data = api_get("getShowtimesByVenue", {"venueCode": code, "dateCode": date})
+    except urllib.error.HTTPError as e:
+        st = "blocked" if e.code in (403, 429, 503) else "error"
+        return {"status": st, "detail": f"HTTP {e.code}", "shows": [], "venue": ""}
+    except ValueError as e:
+        return {"status": "blocked", "detail": str(e), "shows": [], "venue": ""}
+    except Exception as e:
+        return {"status": "error", "detail": str(e)[:150], "shows": [], "venue": ""}
+    st, vname, shows = parse_venue_json(data, date, match)
+    return {"status": st, "venue": vname, "shows": shows}
+
+
+def discover_venue_codes(cfg, state):
+    """Look up venue codes by name in BMS's cinema list, for venues that
+    have none yet (e.g. Allu Cinemas). Found codes are kept in state."""
+    known = state.setdefault("venue_codes", {})
+    missing = [l for l in cfg["venues"] if not (cfg.get("venue_codes", {}).get(l) or known.get(l))]
+    if not missing:
+        return
+    try:
+        venues = api_get("getCinemaList", {"cinemaListCall": "true"}, timeout=90).get("venues") or []
+    except Exception as e:
+        log(f"Venue discovery failed: {str(e)[:120]}")
+        return
+    for label in missing:
+        kws = cfg["venues"][label]
+        hits = [v["VenueCode"] for v in venues
+                if any(k in (v.get("VenueName") or "").lower() for k in kws)
+                and "hyderabad" in ((v.get("City") or "") + " " + (v.get("VenueAddress") or "")).lower()]
+        if hits:
+            known[label] = hits
+            log(f"Discovered venue code(s) for {label}: {hits}")
+            send_alert(cfg, f"🔎 Now also tracking {label} ({', '.join(hits)})", admin_only=True)
+
+
+def venue_codes(cfg, state):
+    out = {}
+    for label in cfg["venues"]:
+        codes = cfg.get("venue_codes", {}).get(label) or state.get("venue_codes", {}).get(label) or []
+        if codes:
+            out[label] = codes
+    return out
+
+
+def fmt_api_shows(shows):
+    lines = []
+    for s in sorted(shows, key=lambda s: (s["name"], datetime.strptime(s["time"], "%I:%M %p")
+                                          if TIME_RE.fullmatch(s["time"] or "") else datetime.min)):
+        lines.append(f"{s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
+                     f" ({s['label']})")
+    return "\n   • " + "\n   • ".join(lines)
+
+
+def diff_api(cfg, state, label, date, res, first_run):
+    """Compare by SessionId. New sessions → alert. Status change on a known
+    session → alert. Returns list of (text, urgent)."""
+    key = f"{label}|{date}"
+    prev = state.setdefault("api_seen", {}).get(key)
+    now = {s["sid"]: s for s in res["shows"]}
+    link = booking_url(cfg, (res["shows"][0]["event_code"] if res["shows"] else cfg["event_codes"][0]), date)
+    msgs = []
+    title = res.get("venue") or label
+    if prev is None or (not prev and now):
+        if now:
+            head = "✅ Already open" if first_run else "🚨 BOOKINGS OPEN"
+            msgs.append((f"{head}: {title}\n🎬 Avengers: Doomsday — {pretty_date(date)}"
+                         f"{fmt_api_shows(now.values())}\n\n👉 {link}", not first_run))
+    else:
+        new = [s for sid, s in now.items() if sid not in prev]
+        changed = [s for sid, s in now.items() if sid in prev and prev[sid] != s["avail"]]
+        if new:
+            msgs.append((f"➕ New Doomsday shows at {title} — {pretty_date(date)}"
+                         f"{fmt_api_shows(new)}\n\n👉 {link}", True))
+        if changed:
+            msgs.append((f"🔄 Availability changed at {title} — {pretty_date(date)}"
+                         f"{fmt_api_shows(changed)}\n\n👉 {link}", False))
+    state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
+    return msgs
+
+
+def api_summary(cfg, results):
+    lines = []
+    for (label, date), res in results.items():
+        st = res["status"]
+        if st == "ok":
+            n = len(res["shows"])
+            lines.append(f"{pretty_date(date)} · {label}: {n} show{'s' if n != 1 else ''}" if n
+                         else f"{pretty_date(date)} · {label}: not yet")
+        else:
+            nice = {"date_not_open": "date not open yet", "blocked": "⚠️ blocked",
+                    "error": "⚠️ error", "no_code": "venue not on BMS yet"}
+            lines.append(f"{pretty_date(date)} · {label}: {nice.get(st, st)}")
+    return "\n".join(lines)
+
+
+def run_api(cfg, args):
+    match = cfg.get("movie_match", "doomsday").lower()
+    state = load_json(STATE_PATH, {})
+    first_run = not state.get("initialized")
+    fail_streak, warned_blocked = 0, False
+    last_heartbeat, rounds = time.time(), 0
+    log("Tracker started (API mode, no browser).")
+    while True:
+        if rounds % cfg.get("discover_every", 72) == 0:
+            discover_venue_codes(cfg, state)
+        codes = venue_codes(cfg, state)
+        results = {}
+        for date in cfg["dates"]:
+            for label in cfg["venues"]:
+                if label not in codes:
+                    results[(label, date)] = {"status": "no_code", "shows": []}
+                    continue
+                parts = []
+                for code in codes[label]:
+                    parts.append(check_venue_api(code, date, match))
+                    time.sleep(random.uniform(1, 3))
+                oks = [p for p in parts if p["status"] == "ok"]
+                if oks:
+                    merged = {"status": "ok", "venue": oks[0]["venue"],
+                              "shows": [s for p in oks for s in p["shows"]]}
+                else:
+                    merged = next((p for p in parts if p["status"] in ("blocked", "error")),
+                                  parts[0])
+                results[(label, date)] = merged
+                log(f"{label} {pretty_date(date)} → {merged['status']} "
+                    f"{len(merged['shows'])} shows {merged.get('detail', '')}")
+                if merged["status"] == "ok":
+                    for text, urgent in diff_api(cfg, state, label, date, merged, first_run):
+                        repeats = cfg.get("repeat_open_alert", 1) if "BOOKINGS OPEN" in text else 1
+                        for i in range(max(1, repeats)):
+                            send_alert(cfg, text, urgent=urgent, admin_only=first_run)
+                            if i < repeats - 1:
+                                time.sleep(15)
+        rounds += 1
+
+        checked = [r for r in results.values() if r["status"] != "no_code"]
+        bad = [r for r in checked if r["status"] in ("blocked", "error")]
+        fail_streak = fail_streak + 1 if checked and len(bad) == len(checked) else 0
+        if fail_streak >= 3 and not warned_blocked:
+            send_alert(cfg, "⚠️ Tracker can't read the BookMyShow cinema API (blocked or "
+                            "erroring 3 times in a row). Check manually meanwhile!",
+                       urgent=True, admin_only=True)
+            warned_blocked = True
+        if fail_streak == 0 and warned_blocked:
+            send_alert(cfg, "✅ Tracker is reading BookMyShow again.", admin_only=True)
+            warned_blocked = False
+
+        summary = api_summary(cfg, results)
+        if BOT:
+            links = "\n".join(f"{pretty_date(d)}: {booking_url(cfg, cfg['event_codes'][0], d)}"
+                              for d in cfg["dates"])
+            BOT.status_text = (f"📊 Status at {datetime.now():%d %b %I:%M %p}\n\n{summary}"
+                               f"\n\n🎟 Book:\n{links}")
+        if first_run:
+            send_alert(cfg, "👀 Doomsday tracker is live (API mode).\n\n" + summary, admin_only=True)
+            state["initialized"] = True
+            first_run = False
+        elif time.time() - last_heartbeat > cfg.get("heartbeat_hours", 6) * 3600:
+            subs = f"\n👥 {len(BOT.subs)} subscribers" if BOT else ""
+            send_alert(cfg, "💓 Still watching." + subs + "\n\n" + summary, admin_only=True)
+            last_heartbeat = time.time()
+        save_json(STATE_PATH, state)
+
+        if args.once or args.dump:
+            print("\n" + summary)
+            return
+        wait = random.randint(cfg["poll_seconds_min"], cfg["poll_seconds_max"])
+        log(f"Next check in {wait}s")
+        time.sleep(wait)
+
+
 # ------------------------------------------------------------------- main
 def run(args):
     cfg = load_json(CONFIG_PATH, None)
@@ -567,6 +792,9 @@ def run(args):
         return
     if BOT and not (args.once or args.dump):
         BOT.start()
+    if cfg.get("source") == "api":
+        run_api(cfg, args)
+        return
 
     from playwright.sync_api import sync_playwright
 
