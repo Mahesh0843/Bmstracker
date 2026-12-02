@@ -30,5 +30,7 @@
   "browser_channel": "",
   "proxy_url": "",
   "watch_new_movies": true,
-  "movies_check_every": 3
+  "movies_check_every": 3,
+  "bot_only": true,
+  "reminder_hours": 24
 }

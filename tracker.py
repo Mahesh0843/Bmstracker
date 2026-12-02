@@ -514,6 +514,34 @@ def check_new_movies(page, cfg, state, first_run):
                    urgent=False)
 
 
+def reminder_text(cfg):
+    code = cfg["event_codes"][0]
+    page = f"https://in.bookmyshow.com/movies/{cfg['city']}/{cfg['movie_slug']}/{code}"
+    links = "\n".join(f"{pretty_date(d)}: {booking_url(cfg, code, d)}" for d in cfg["dates"])
+    return ("🔔 Avengers: Doomsday — Hyderabad (Prasads / Allu / AMB, 17 & 18 Dec)\n\n"
+            "Turn on BookMyShow's own alert so you hear the moment bookings open:\n"
+            f"1. Open {page}\n"
+            "2. Tap the 🔔 Notify me / Interested button and allow notifications "
+            "in the BookMyShow app.\n\n"
+            f"Check booking directly:\n{links}")
+
+
+def run_reminder_bot(cfg):
+    """No-browser mode: the bot answers /start and /status with the BMS links
+    and re-sends a 'tap Notify me' reminder every reminder_hours."""
+    BOT.status_text = reminder_text(cfg)
+    BOT.start()
+    hours = cfg.get("reminder_hours", 24)
+    log(f"Reminder mode (no scraping). Reminder every {hours}h." if hours
+        else "Reminder mode (no scraping). Periodic reminders off.")
+    last = time.time()
+    while True:
+        time.sleep(30)
+        if hours and time.time() - last >= hours * 3600:
+            BOT.broadcast(reminder_text(cfg))
+            last = time.time()
+
+
 # ------------------------------------------------------------------- main
 def run(args):
     cfg = load_json(CONFIG_PATH, None)
@@ -531,6 +559,11 @@ def run(args):
 
     if args.test_alert:
         send_alert(cfg, "🧪 Doomsday tracker test — alerts are working.", urgent=True)
+        return
+    if cfg.get("bot_only"):
+        if not BOT:
+            sys.exit("bot_only needs TELEGRAM_BOT_TOKEN")
+        run_reminder_bot(cfg)
         return
     if BOT and not (args.once or args.dump):
         BOT.start()
