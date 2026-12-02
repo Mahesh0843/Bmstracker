@@ -656,34 +656,26 @@ def fmt_api_shows(shows):
 
 def diff_api(cfg, state, label, date, res, first_run):
     """Compare by SessionId. Returns list of (text, urgent, admin_only).
-    New sessions and sold-out → bookable go to everyone; a show selling out
-    goes to the admin; moves between bookable levels are not reported."""
+    Only bookable (not sold-out) shows are ever reported: shows that become
+    bookable — newly listed or released again — go to everyone."""
     key = f"{label}|{date}"
     prev = state.setdefault("api_seen", {}).get(key)
     now = {s["sid"]: s for s in res["shows"]}
-    link = booking_url(cfg, (res["shows"][0]["event_code"] if res["shows"] else cfg["event_codes"][0]), date)
+    avail = [s for s in now.values() if bookable(s["avail"])]
+    link = booking_url(cfg, (avail[0]["event_code"] if avail else cfg["event_codes"][0]), date)
     msgs = []
     title = res.get("venue") or label
-    if prev is None or (not prev and now):
-        if now:
-            head = "✅ Already open" if first_run else "🚨 BOOKINGS OPEN"
+    had_bookable = any(bookable(a) for a in (prev or {}).values())
+    if prev is None or not had_bookable:
+        if avail:
+            head = "✅ Available now" if first_run else "🚨 TICKETS AVAILABLE"
             msgs.append((f"{head}: {title}\n🎬 Avengers: Doomsday — {pretty_date(date)}"
-                         f"{fmt_api_shows(now.values())}\n\n👉 {link}", not first_run, first_run))
+                         f"{fmt_api_shows(avail)}\n\n👉 {link}", not first_run, first_run))
     else:
-        new = [s for sid, s in now.items() if sid not in prev]
-        reopened = [s for sid, s in now.items()
-                    if sid in prev and not bookable(prev[sid]) and bookable(s["avail"])]
-        sold = [s for sid, s in now.items()
-                if sid in prev and bookable(prev[sid]) and not bookable(s["avail"])]
-        if new:
-            msgs.append((f"➕ New Doomsday shows at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(new)}\n\n👉 {link}", True, False))
-        if reopened:
-            msgs.append((f"🚨 TICKETS AVAILABLE again at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(reopened)}\n\n👉 {link}", True, False))
-        if sold:
-            msgs.append((f"🔴 Sold out at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(sold)}", False, True))
+        fresh = [s for s in avail if s["sid"] not in prev or not bookable(prev[s["sid"]])]
+        if fresh:
+            msgs.append((f"🚨 More tickets available at {title} — {pretty_date(date)}"
+                         f"{fmt_api_shows(fresh)}\n\n👉 {link}", True, False))
     state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
     return msgs
 
@@ -693,9 +685,13 @@ def api_summary(cfg, results):
     for (label, date), res in results.items():
         st = res["status"]
         if st == "ok":
-            n = len(res["shows"])
-            lines.append(f"{pretty_date(date)} · {label}: {n} show{'s' if n != 1 else ''}" if n
-                         else f"{pretty_date(date)} · {label}: not yet")
+            avail = [s for s in res["shows"] if bookable(s["avail"])]
+            head = f"{pretty_date(date)} · {label}:"
+            if avail:
+                lines.append(f"{head} {len(avail)} show{'s' if len(avail) != 1 else ''} available"
+                             + fmt_api_shows(avail))
+            else:
+                lines.append(f"{head} sold out" if res["shows"] else f"{head} not yet")
         else:
             nice = {"date_not_open": "date not open yet", "blocked": "⚠️ blocked",
                     "error": "⚠️ error", "no_code": "not tracked yet (no venue code)"}
@@ -736,8 +732,7 @@ def run_api(cfg, args):
                     f"{len(merged['shows'])} shows {merged.get('detail', '')}")
                 if merged["status"] == "ok":
                     for text, urgent, admin_only in diff_api(cfg, state, label, date, merged, first_run):
-                        repeats = (cfg.get("repeat_open_alert", 1)
-                                   if ("BOOKINGS OPEN" in text or "AVAILABLE again" in text) else 1)
+                        repeats = cfg.get("repeat_open_alert", 1) if text.startswith("🚨") else 1
                         for i in range(max(1, repeats)):
                             send_alert(cfg, text, urgent=urgent, admin_only=admin_only)
                             if i < repeats - 1:

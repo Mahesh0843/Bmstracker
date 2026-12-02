@@ -60,35 +60,43 @@ def res(shows_):
 
 state = {}
 _, _, base = tracker.parse_venue_json(two_eight, D, "doomsday")
-m = tracker.diff_api(cfg, state, "Prasads", D, res(base), first_run=True)
-assert len(m) == 1 and m[0][0].startswith("✅ Already open") and m[0][1:] == (False, True), m
-assert tracker.diff_api(cfg, state, "Prasads", D, res(base), first_run=False) == [], "no change -> silent"
-
-added = base + [{"sid": "4", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
-                 "time": "11:30 AM", "screen": "", "avail": "3", "label": "available"}]
-m = tracker.diff_api(cfg, state, "Prasads", D, res(added), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("➕ New Doomsday shows") and "11:30 AM" in m[0][0], m
-assert m[0][1:] == (True, False), "new shows go to everyone"
-
 def setv(lst, sid, avail):
     return [dict(s, avail=avail, label=tracker.AVAIL_LABEL[avail]) if s["sid"] == sid else s for s in lst]
 
-# sold out (0) -> bookable: urgent, to everyone
-reopened = setv(added, "2", "2")
-m = tracker.diff_api(cfg, state, "Prasads", D, res(reopened), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🚨 TICKETS AVAILABLE again") and m[0][1:] == (True, False), m
+# base: sid 1 almost full, sid 2 sold out, sid 3 almost full
+m = tracker.diff_api(cfg, state, "Prasads", D, res(base), first_run=True)
+assert len(m) == 1 and m[0][0].startswith("✅ Available now") and m[0][1:] == (False, True), m
+assert "sold out" not in m[0][0] and m[0][0].count("•") == 2, "sold-out shows are never listed"
+assert tracker.diff_api(cfg, state, "Prasads", D, res(base), first_run=False) == [], "no change -> silent"
 
-# bookable level change (2 -> 1) -> silent
-assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(reopened, "2", "1")), first_run=False) == []
+# a new show that is already sold out -> silent
+sold_new = base + [{"sid": "5", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
+                    "time": "02:00 PM", "screen": "", "avail": "0", "label": "sold out"}]
+assert tracker.diff_api(cfg, state, "Prasads", D, res(sold_new), first_run=False) == []
 
-# bookable -> sold out: admin only
-m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(setv(reopened, "2", "1"), "4", "0")), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🔴 Sold out") and m[0][1:] == (False, True), m
+# a new bookable show -> urgent, everyone, lists only that show
+added = sold_new + [{"sid": "4", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
+                     "time": "11:30 AM", "screen": "", "avail": "3", "label": "available"}]
+m = tracker.diff_api(cfg, state, "Prasads", D, res(added), first_run=False)
+assert len(m) == 1 and m[0][0].startswith("🚨 More tickets available") and "11:30 AM" in m[0][0], m
+assert m[0][1:] == (True, False) and m[0][0].count("•") == 1
 
-# venue with nothing listed, then shows appear -> BOOKINGS OPEN (urgent, everyone)
+# sold out -> bookable -> urgent, everyone
+m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(added, "5", "2")), first_run=False)
+assert len(m) == 1 and "02:00 PM" in m[0][0] and m[0][1:] == (True, False), m
+
+# bookable level changes and selling out -> silent
+assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(setv(added, "5", "1"), "4", "0")), first_run=False) == []
+
+# venue with nothing (or only sold-out shows), then bookable shows -> TICKETS AVAILABLE
 st2 = {}
 assert tracker.diff_api(cfg, st2, "AMB Cinemas", D, res([]), first_run=True) == []
+assert tracker.diff_api(cfg, st2, "AMB Cinemas", D, res(setv(setv(base, "1", "0"), "3", "0")), first_run=False) == []
 m = tracker.diff_api(cfg, st2, "AMB Cinemas", D, res(base), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🚨 BOOKINGS OPEN") and m[0][1:] == (True, False), m
+assert len(m) == 1 and m[0][0].startswith("🚨 TICKETS AVAILABLE") and m[0][1:] == (True, False), m
+
+# status summary: available shows only
+summ = tracker.api_summary(cfg, {("Prasads", D): res(base), ("AMB Cinemas", D): res(setv(base, "1", "0") and setv(setv(setv(base, "1", "0"), "3", "0"), "2", "0"))})
+assert "2 shows available" in summ and "AMB Cinemas: sold out" in summ and "sold out)" not in summ, summ
 
 print("API TESTS PASSED")
