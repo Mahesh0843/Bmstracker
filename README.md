@@ -119,3 +119,11 @@ Offline tests with a mock BookMyShow page and a mock Telegram API (no network ne
 python tests/test_tracker.py   # parser, date-redirect detection, change alerts
 python tests/test_bot.py       # /start /stop /status, broadcast, blocked-user cleanup
 ```
+
+## One-command deploy (fresh Ubuntu server)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahesh0843/bmstracker/main/deploy/setup.sh | \
+  TELEGRAM_BOT_TOKEN=123:abc TELEGRAM_ADMIN_ID=111 bash
+```
+Installs Docker, clones the repo, writes `.env`, tests BookMyShow access, then starts the bot.
