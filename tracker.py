@@ -633,6 +633,18 @@ def discover_venue_codes(cfg, state):
             known[label] = hits
             log(f"Discovered venue code(s) for {label}: {hits}")
             send_alert(cfg, f"🔎 Now also tracking {label} ({', '.join(hits)})", admin_only=True)
+        else:
+            close = sorted({v.get("VenueName", "") for v in venues
+                            if any(w in (v.get("VenueName") or "").lower()
+                                   for k in kws for w in k.split()[:1])})[:8]
+            log(f"No venue code found for {label} in {len(venues)} cinemas. Similar: {close}")
+            if not state.setdefault("warned_no_code", {}).get(label):
+                state["warned_no_code"][label] = True
+                send_alert(cfg, f"⚠️ Couldn't find {label} on BookMyShow's cinema list, so it "
+                                f"isn't being tracked.\nSimilar names: {', '.join(close) or 'none'}\n\n"
+                                f"Fix: open {label} in BookMyShow, copy the 4-letter code from the "
+                                f"URL (…/buytickets/XXXX/…) and add it under venue_codes in config.json.",
+                           admin_only=True)
 
 
 def venue_codes(cfg, state):
@@ -707,7 +719,9 @@ def run_api(cfg, args):
     last_heartbeat, rounds = time.time(), 0
     log("Tracker started (API mode, no browser).")
     while True:
-        if rounds % cfg.get("discover_every", 72) == 0:
+        missing = [l for l in cfg["venues"] if not (cfg.get("venue_codes", {}).get(l)
+                                                     or state.get("venue_codes", {}).get(l))]
+        if rounds % (6 if missing else cfg.get("discover_every", 72)) == 0:
             discover_venue_codes(cfg, state)
         codes = venue_codes(cfg, state)
         results = {}

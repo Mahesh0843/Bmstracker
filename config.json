@@ -14,7 +14,9 @@
       "prasad's"
     ],
     "Allu Cinemas": [
-      "allu cinemas"
+      "allu cinemas",
+      "allu cineplex",
+      "allu cinema"
     ],
     "AMB Cinemas": [
       "amb cinemas"
@@ -22,8 +24,12 @@
   },
   "source": "api",
   "venue_codes": {
-    "Prasads": ["PRHN"],
-    "AMB Cinemas": ["AMBH"]
+    "Prasads": [
+      "PRHN"
+    ],
+    "AMB Cinemas": [
+      "AMBH"
+    ]
   },
   "movie_match": "doomsday",
   "discover_every": 72,
