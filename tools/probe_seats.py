@@ -83,6 +83,54 @@ def dismiss_popups(page):
             pass
 
 
+def probe_widget_api(url):
+    """Cheap first check: does the cinema-widget service bot 1 already uses
+    say anything about seats for this show? (No browser, ~7 requests.)"""
+    import urllib.parse, urllib.request, urllib.error
+    m = re.search(r"/(ET\d+)/([A-Z0-9]+)/(\d+)/(\d{8})", url)
+    if not m:
+        return
+    event, venue, session, date = m.groups()
+    base = "https://cinemas.bookmyshow.com/api"
+    ua = {"User-Agent": "bmstracker/1.0 (personal ticket alert bot)", "Accept": "application/json"}
+
+    def get(u):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(u, headers=ua), timeout=25) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+        except Exception as e:
+            return "ERR", str(e).encode()
+
+    print("== Widget service check ==")
+    st, body = get(f"{base}/getShowtimesByVenue?" + urllib.parse.urlencode({"venueCode": venue, "dateCode": date}))
+    found = False
+    try:
+        for sd in json.loads(body).get("ShowDetails") or []:
+            for ev in sd.get("Event") or []:
+                for ch in ev.get("ChildEvents") or []:
+                    for s in ch.get("ShowTimes") or []:
+                        if str(s.get("SessionId")) == session:
+                            found = True
+                            print("Show fields:", ", ".join(sorted(s.keys())))
+                            for c in (s.get("Categories") or [])[:6]:
+                                print("   category:", json.dumps(c)[:200])
+    except Exception as e:
+        print("showtimes parse error:", e)
+    if not found:
+        print(f"Show {session} not found in getShowtimesByVenue (HTTP {st})")
+    q = urllib.parse.urlencode({"venueCode": venue, "sessionId": session, "eventCode": event, "dateCode": date})
+    for name in ("getSeatLayout", "getSeatLayoutData", "seatLayout", "GetSeatLayout", "getSeatsLayout"):
+        st, body = get(f"{base}/{name}?{q}")
+        text = body[:5000].decode("utf-8", "replace")
+        seaty = bool(re.search(r"seat|row", text, re.I))
+        print(f"   {name}: HTTP {st}, {len(body)} bytes, mentions seats/rows: {seaty}")
+        if st == 200 and seaty:
+            print("      sample:", " ".join(text.split())[:300])
+    print()
+
+
 def main(url):
     seat_requests = []
     with sync_playwright() as pw:
@@ -150,4 +198,5 @@ def main(url):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
+    probe_widget_api(sys.argv[1])
     main(sys.argv[1])
