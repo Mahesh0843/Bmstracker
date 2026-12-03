@@ -58,6 +58,45 @@
   "seat_tiers": {
     "enabled": true,
     "language": "english",
-    "tiers": {}
+    "tiers": {
+      "Prasads": {
+        "legendary": [
+          "gold"
+        ],
+        "rare": [
+          "executive"
+        ]
+      },
+      "Allu Cinemas": {
+        "legendary": [
+          "platinum"
+        ],
+        "rare": [
+          "gold"
+        ]
+      },
+      "AMB Cinemas": {
+        "legendary": [
+          "platinum"
+        ],
+        "rare": [
+          "gold"
+        ],
+        "uncommon": [
+          "lounger"
+        ]
+      },
+      "AAA Cinemas": {
+        "legendary": [
+          "recliner"
+        ],
+        "rare": [
+          "gold"
+        ],
+        "uncommon": [
+          "lounger"
+        ]
+      }
+    }
   }
 }
