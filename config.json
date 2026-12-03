@@ -54,5 +54,10 @@
   "watch_new_movies": false,
   "movies_check_every": 3,
   "bot_only": false,
-  "reminder_hours": 24
+  "reminder_hours": 24,
+  "seat_tiers": {
+    "enabled": true,
+    "language": "english",
+    "tiers": {}
+  }
 }

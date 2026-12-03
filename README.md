@@ -131,3 +131,14 @@ Installs Docker, clones the repo, writes `.env`, tests BookMyShow access, then s
 ## New-movie alerts
 
 Every ~3 check rounds the tracker also scans BookMyShow's Hyderabad movie list. When a movie appears that wasn't there before, subscribers get a 🆕 alert with the booking link. The first scan only records a baseline. Turn off with `"watch_new_movies": false`; change frequency with `movies_check_every`.
+
+## Seat-class tiers (🏆 Legendary · 💎 Rare · ✨ Uncommon)
+
+BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, PRIME), not per row, so tiers are by class. For English Doomsday shows, in each show the dearest class is Legendary, the next Rare, the next Uncommon (a screen with a single class gets no tier). Override per theatre in `config.json`:
+
+```json
+"seat_tiers": {"enabled": true, "language": "english",
+  "tiers": {"AMB Cinemas": {"legendary": ["recliner"], "rare": ["prime"], "uncommon": ["classic"]}}}
+```
+
+Subscribers get an alert when a tiered class newly has seats; Legendary alerts start with a 🏆🏆 LEGENDARY SEATS 🏆🏆 banner. `/seats` shows the current picture; `/classes` (admin) lists every class seen with its price. The first round after switching this on only records, so nobody gets a flood of alerts.

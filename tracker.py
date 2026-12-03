@@ -85,6 +85,7 @@ class TelegramBot:
             "Prasads · Allu Cinemas · AMB Cinemas · AAA Cinemas · 17 & 18 Dec\n\n"
             "I'll message you the moment bookings open or new shows are added.\n\n"
             "/status — what's open right now\n"
+            "/seats — free seats by class (🏆 Legendary · 💎 Rare · ✨ Uncommon)\n"
             "/stop — stop alerts\n"
             "/start — resume alerts")
 
@@ -97,6 +98,8 @@ class TelegramBot:
             self.subs.add(self.admin_id)
         self.lock = threading.Lock()
         self.status_text = "⏳ First check is still running — try again in a minute."
+        self.seats_text = "💺 Seat classes aren't being tracked yet."
+        self.classes_text = "no classes seen yet"
         self.offset = 0
 
     def _call(self, method, params, timeout=20):
@@ -160,6 +163,10 @@ class TelegramBot:
             self.send(chat, "🔕 Alerts stopped. Send /start to resume.")
         elif cmd == "/status":
             self.send(chat, self.status_text)
+        elif cmd == "/seats":
+            self.send(chat, self.seats_text)
+        elif cmd == "/classes" and chat == self.admin_id:
+            self.send(chat, "🎟 Seat classes seen (dearest first):\n" + self.classes_text)
         elif cmd == "/subs" and chat == self.admin_id:
             self.send(chat, f"👥 {len(self.subs)} subscribers")
         else:
@@ -595,6 +602,10 @@ def parse_venue_json(data, date, match):
                     "screen": s.get("ScreenName", ""),
                     "avail": code,
                     "label": AVAIL_LABEL.get(code, f"status {code}"),
+                    "cats": [{"name": (c.get("PriceDesc") or "").strip(),
+                              "avail": str(c.get("AvailStatus", "")),
+                              "price": c.get("CurPrice", "")}
+                             for c in (s.get("Categories") or [])],
                 })
     return "ok", venue_name, shows
 
@@ -711,6 +722,116 @@ def api_summary(cfg, results):
     return "\n".join(lines)
 
 
+# ------------------------------------------------ seat-class tiers
+# BookMyShow's public showtime data gives availability per seat class
+# (e.g. RECLINER, EXECUTIVE), not per row. Classes are mapped to tiers:
+# per-venue keywords from config, else by price (dearest = Legendary).
+TIERS = ("legendary", "rare", "uncommon")
+TIER_ICON = {"legendary": "🏆", "rare": "💎", "uncommon": "✨"}
+
+
+def class_tiers(cfg, label, cats):
+    """Map each seat-class name to a tier (or None)."""
+    conf = (cfg.get("seat_tiers", {}).get("tiers") or {}).get(label)
+    out = {}
+    if conf:
+        for c in cats:
+            low = c["name"].lower()
+            out[c["name"]] = next((t for t in TIERS if any(k in low for k in conf.get(t, []))), None)
+        return out
+    priced = sorted({c["name"]: c for c in cats}.values(),
+                    key=lambda c: -float(c["price"] or 0))
+    if len(priced) < 2:                   # one class only: no tiering possible
+        return {c["name"]: None for c in cats}
+    for i, c in enumerate(priced):
+        out[c["name"]] = TIERS[i] if i < len(TIERS) else None
+    return out
+
+
+def seat_shows(cfg, shows):
+    lang = (cfg.get("seat_tiers", {}).get("language") or "").lower()
+    return [s for s in shows if s.get("cats") and (not lang or lang in s["name"].lower())]
+
+
+def tiers_now(cfg, label, show):
+    """{tier: [class names with seats]} for one show."""
+    mapping = class_tiers(cfg, label, show["cats"])
+    got = {}
+    for c in show["cats"]:
+        t = mapping.get(c["name"])
+        if t and bookable(c["avail"]):
+            got.setdefault(t, []).append(c["name"])
+    return got
+
+
+def fmt_seat_show(cfg, label, venue, date, show, tiers):
+    lines = []
+    if "legendary" in tiers:
+        lines.append("🏆🏆 LEGENDARY SEATS 🏆🏆")
+    edition = show["name"].replace("Avengers: Doomsday", "").strip(" -") or "2D"
+    screen = f" · {show['screen']}" if show.get("screen") else ""
+    lines.append(f"{venue or label}{screen} · {pretty_date(date)} {show['time']}")
+    lines.append(f"🎬 {edition}")
+    labels = {c["name"]: AVAIL_LABEL.get(c["avail"], "") for c in show["cats"]}
+    for t in TIERS:
+        if t in tiers:
+            cls = ", ".join(f"{n} ({labels.get(n, '')})" for n in tiers[t])
+            lines.append(f"{TIER_ICON[t]} {t.title()}: {cls}")
+    return "\n".join(lines)
+
+
+def show_sort_key(s):
+    try:
+        return datetime.strptime(s["time"], "%I:%M %p")
+    except (ValueError, KeyError):
+        return datetime.min
+
+
+def diff_seats(cfg, state, label, date, res, first_run):
+    """Alert when a tiered seat class newly has seats. Returns texts.
+    first_run=True only records (no alerts): pass it for the tracker's first
+    round AND the first round after seat tracking is switched on."""
+    if not cfg.get("seat_tiers", {}).get("enabled"):
+        return []
+    seen = state.setdefault("seat_seen", {})
+    msgs = []
+    for s in seat_shows(cfg, res["shows"]):
+        now = tiers_now(cfg, label, s)
+        key = f"{label}|{s['sid']}"
+        before = seen.get(key, {})
+        fresh = {t: n for t, n in now.items() if set(n) - set(before.get(t, []))}
+        seen[key] = now
+        if fresh and not first_run:
+            link = booking_url(cfg, s["event_code"] or cfg["event_codes"][0], date)
+            msgs.append(fmt_seat_show(cfg, label, res.get("venue"), date, s, now) + f"\n\n👉 {link}")
+    return msgs
+
+
+def seats_summary(cfg, results):
+    lines = []
+    for (label, date), res in results.items():
+        if res["status"] != "ok":
+            continue
+        for s in sorted(seat_shows(cfg, res["shows"]), key=show_sort_key):
+            now = tiers_now(cfg, label, s)
+            if now:
+                lines.append(fmt_seat_show(cfg, label, res.get("venue"), date, s, now))
+    if not lines:
+        return "💺 No Legendary / Rare / Uncommon seats free right now."
+    return "💺 Seats by class right now\n\n" + "\n\n".join(lines)
+
+
+def classes_summary(results):
+    """Admin helper: every seat class seen, per venue, with price."""
+    seen = {}
+    for (label, _), res in results.items():
+        for s in res.get("shows", []):
+            for c in s.get("cats", []):
+                seen.setdefault(label, {})[c["name"]] = c["price"]
+    return "\n".join(f"{l}: " + ", ".join(f"{n} ₹{p}" for n, p in sorted(v.items(), key=lambda x: -float(x[1] or 0)))
+                     for l, v in seen.items()) or "no classes seen yet"
+
+
 def run_api(cfg, args):
     match = cfg.get("movie_match", "doomsday").lower()
     state = load_json(STATE_PATH, {})
@@ -718,6 +839,7 @@ def run_api(cfg, args):
     fail_streak, warned_blocked = 0, False
     last_heartbeat, rounds = time.time(), 0
     log("Tracker started (API mode, no browser).")
+    seat_baseline = first_run or "seat_seen" not in state
     while True:
         missing = [l for l in cfg["venues"] if not (cfg.get("venue_codes", {}).get(l)
                                                      or state.get("venue_codes", {}).get(l))]
@@ -751,7 +873,10 @@ def run_api(cfg, args):
                             send_alert(cfg, text, urgent=urgent, admin_only=admin_only)
                             if i < repeats - 1:
                                 time.sleep(15)
+                    for text in diff_seats(cfg, state, label, date, merged, seat_baseline):
+                        send_alert(cfg, text, urgent=text.startswith("🏆"))
         rounds += 1
+        seat_baseline = False
 
         checked = [r for r in results.values() if r["status"] != "no_code"]
         bad = [r for r in checked if r["status"] in ("blocked", "error")]
@@ -769,6 +894,9 @@ def run_api(cfg, args):
         if BOT:
             links = "\n".join(f"{pretty_date(d)}: {booking_url(cfg, cfg['event_codes'][0], d)}"
                               for d in cfg["dates"])
+            if cfg.get("seat_tiers", {}).get("enabled"):
+                BOT.seats_text = seats_summary(cfg, results)
+                BOT.classes_text = classes_summary(results)
             BOT.status_text = (f"📊 Status at {datetime.now():%d %b %I:%M %p}\n\n{summary}"
                                f"\n\n🎟 Book:\n{links}")
         if first_run:
@@ -783,6 +911,9 @@ def run_api(cfg, args):
 
         if args.once or args.dump:
             print("\n" + summary)
+            if cfg.get("seat_tiers", {}).get("enabled"):
+                print("\n🎟 Seat classes seen (dearest first):\n" + classes_summary(results))
+                print("\n" + seats_summary(cfg, results))
             return
         wait = random.randint(cfg["poll_seconds_min"], cfg["poll_seconds_max"])
         log(f"Next check in {wait}s")
