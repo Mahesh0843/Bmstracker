@@ -20,6 +20,9 @@
     ],
     "AMB Cinemas": [
       "amb cinemas"
+    ],
+    "AAA Cinemas": [
+      "aaa cinemas"
     ]
   },
   "source": "api",
@@ -32,6 +35,9 @@
     ],
     "Allu Cinemas": [
       "ALUC"
+    ],
+    "AAA Cinemas": [
+      "ACAS"
     ]
   },
   "movie_match": "doomsday",

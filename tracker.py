@@ -82,7 +82,7 @@ class TelegramBot:
     messages go only to the admin."""
 
     HELP = ("🎬 Avengers: Doomsday — Hyderabad ticket alerts\n"
-            "Prasads · Allu Cinemas · AMB Cinemas · 17 & 18 Dec\n\n"
+            "Prasads · Allu Cinemas · AMB · AAA Cinemas · 17 & 18 Dec\n\n"
             "I'll message you the moment bookings open or new shows are added.\n\n"
             "/status — what's open right now\n"
             "/stop — stop alerts\n"
