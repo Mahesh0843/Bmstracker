@@ -60,7 +60,8 @@ assert tracker.class_tiers(cfg_kw, "AMB Cinemas", shows[0]["cats"]) == \
 msg = tracker.fmt_seat_show(cfg, "AMB Cinemas", venue, D, shows[0],
                             tracker.tiers_now(cfg, "AMB Cinemas", shows[0]))
 print(msg, "\n")
-assert msg.startswith("🏆🏆 LEGENDARY SEATS 🏆🏆") and "AUDI 1" in msg and "💎 Rare: PRIME (almost full)" in msg
+assert msg.startswith("🏆🏆 RECLINER ₹650 AVAILABLE 🏆🏆") and "AUDI 1" in msg
+assert "💎 PRIME (₹350) — almost full" in msg and "Legendary" not in msg and "Rare" not in msg
 no_leg = dict(shows[0], cats=[dict(c, avail="0") if c["name"] == "RECLINER" else c for c in shows[0]["cats"]])
 assert not tracker.fmt_seat_show(cfg, "AMB", venue, D, no_leg, tracker.tiers_now(cfg, "AMB", no_leg)).startswith("🏆")
 
@@ -89,27 +90,27 @@ tracker.run_api(loop_cfg, once)                       # round 1 (first run)
 assert not [t for t, _, a in sent if not a], f"round 1 must not alert subscribers: {sent}"
 sent.clear()
 tracker.run_api(loop_cfg, once)                       # round 2, nothing changed
-assert not [t for t, _, a in sent if "Seats" in t or "LEGENDARY" in t], sent
+assert not [t for t, _, a in sent if "🏆" in t or "💎" in t], sent
 
 # live bot already running, seat tracking just switched on: still silent first round
 state = json.loads(tracker.STATE_PATH.read_text()); state.pop("seat_seen")
 tracker.STATE_PATH.write_text(json.dumps(state))
 sent.clear()
 tracker.run_api(loop_cfg, once)
-assert not [t for t, _, _ in sent if "LEGENDARY" in t or "💎" in t or "✨" in t], f"switch-on must be silent: {sent}"
+assert not [t for t, _, _ in sent if "🏆" in t or "💎" in t or "✨" in t], f"switch-on must be silent: {sent}"
 
 # AMB recliners free up -> one urgent legendary alert to everyone
 replies["AMBH"] = reply([child("Avengers: Doomsday - English",
                                [show(11, "10:30 PM", [dict(amb_cats[0], AvailStatus="3")] + amb_cats[1:])])])
 sent.clear()
 tracker.run_api(loop_cfg, once)
-seat_alerts = [(t, u, a) for t, u, a in sent if "LEGENDARY SEATS" in t]
+seat_alerts = [(t, u, a) for t, u, a in sent if "AVAILABLE 🏆🏆" in t]
 assert len(seat_alerts) == 1 and seat_alerts[0][1] is True and seat_alerts[0][2] is False, sent
 assert "AMB" in seat_alerts[0][0] and "Allu" not in seat_alerts[0][0]
 print(seat_alerts[0][0], "\n")
 sent.clear()
 tracker.run_api(loop_cfg, once)
-assert not [t for t, _, _ in sent if "LEGENDARY" in t], "no repeat"
+assert not [t for t, _, _ in sent if "🏆" in t], "no repeat"
 
 # summary for /seats
 print(tracker.BOT.seats_text if tracker.BOT else tracker.seats_summary(

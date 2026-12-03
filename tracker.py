@@ -85,7 +85,7 @@ class TelegramBot:
             "Prasads · Allu Cinemas · AMB Cinemas · AAA Cinemas · 17 & 18 Dec\n\n"
             "I'll message you the moment bookings open or new shows are added.\n\n"
             "/status — what's open right now\n"
-            "/seats — free seats by class (🏆 Legendary · 💎 Rare · ✨ Uncommon)\n"
+            "/seats — which seat classes have seats, with prices\n"
             "/stop — stop alerts\n"
             "/start — resume alerts")
 
@@ -764,19 +764,29 @@ def tiers_now(cfg, label, show):
     return got
 
 
+def fmt_price(p):
+    try:
+        return f"₹{float(p):g}"
+    except (TypeError, ValueError):
+        return ""
+
+
 def fmt_seat_show(cfg, label, venue, date, show, tiers):
+    """One screen + show. Uses the theatre's own class names and prices;
+    the icon only marks how prized the class is (🏆 top, 💎 next, ✨ third)."""
+    cats = {c["name"]: c for c in show["cats"]}
     lines = []
     if "legendary" in tiers:
-        lines.append("🏆🏆 LEGENDARY SEATS 🏆🏆")
+        top = " / ".join(f"{n} {fmt_price(cats[n]['price'])}" for n in tiers["legendary"])
+        lines.append(f"🏆🏆 {top} AVAILABLE 🏆🏆")
     edition = show["name"].replace("Avengers: Doomsday", "").strip(" -") or "2D"
     screen = f" · {show['screen']}" if show.get("screen") else ""
     lines.append(f"{venue or label}{screen} · {pretty_date(date)} {show['time']}")
     lines.append(f"🎬 {edition}")
-    labels = {c["name"]: AVAIL_LABEL.get(c["avail"], "") for c in show["cats"]}
     for t in TIERS:
-        if t in tiers:
-            cls = ", ".join(f"{n} ({labels.get(n, '')})" for n in tiers[t])
-            lines.append(f"{TIER_ICON[t]} {t.title()}: {cls}")
+        for n in tiers.get(t, []):
+            c = cats[n]
+            lines.append(f"{TIER_ICON[t]} {n} ({fmt_price(c['price'])}) — {AVAIL_LABEL.get(c['avail'], '')}")
     return "\n".join(lines)
 
 
@@ -817,7 +827,7 @@ def seats_summary(cfg, results):
             if now:
                 lines.append(fmt_seat_show(cfg, label, res.get("venue"), date, s, now))
     if not lines:
-        return "💺 No Legendary / Rare / Uncommon seats free right now."
+        return "💺 None of the tracked seat classes have seats right now."
     return "💺 Seats by class right now\n\n" + "\n\n".join(lines)
 
 
