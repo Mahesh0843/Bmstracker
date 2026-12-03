@@ -1,6 +1,6 @@
 # Doomsday BookMyShow Tracker: Telegram bot edition
 
-This is a public Telegram bot. Anyone who sends **/start** to it gets an alert the moment **Avengers: Doomsday** bookings open, or new shows are added, at **Prasads, Allu Cinemas (Kokapet) or AMB Cinemas** on **17 and 18 Dec**. It runs 24/7 on a server inside Docker.
+This is a public Telegram bot. Anyone who sends **/start** to it gets an alert the moment **Avengers: Doomsday** bookings open, or new shows are added, at **Prasads, Allu Cinemas (Kokapet), AMB Cinemas or AAA Cinemas (Ameerpet)** on **17 and 18 Dec**. It runs 24/7 on a server inside Docker.
 
 ## Bot commands
 

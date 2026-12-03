@@ -3,7 +3,7 @@
 Doomsday BookMyShow tracker
 ---------------------------
 Watches BookMyShow Hyderabad for Avengers: Doomsday shows at Prasads,
-Allu Cinemas and AMB Cinemas on Dec 17 & 18, and pings you on Telegram
+Allu Cinemas, AMB Cinemas and AAA Cinemas on Dec 17 & 18, and pings you on Telegram
 and/or ntfy the moment bookings open or new shows get added.
 
 Secrets come from environment variables (see .env.example):
@@ -82,7 +82,7 @@ class TelegramBot:
     messages go only to the admin."""
 
     HELP = ("🎬 Avengers: Doomsday — Hyderabad ticket alerts\n"
-            "Prasads · Allu Cinemas · AMB · AAA Cinemas · 17 & 18 Dec\n\n"
+            "Prasads · Allu Cinemas · AMB Cinemas · AAA Cinemas · 17 & 18 Dec\n\n"
             "I'll message you the moment bookings open or new shows are added.\n\n"
             "/status — what's open right now\n"
             "/stop — stop alerts\n"
@@ -413,7 +413,7 @@ def diff_and_alert(cfg, state, code, date, res, first_run):
         state["date_open"][key] = True
         if not res["venues"] and not first_run:
             msgs.append((f"📅 {pretty_date(date)} is now open on BookMyShow Hyderabad "
-                         f"— but not yet at Prasads/Allu/AMB. Watching…\n{url}", False))
+                         f"— but not yet at Prasads/Allu/AMB/AAA. Watching…\n{url}", False))
 
     for label, titles in res["venues"].items():
         for title, shows in titles.items():
@@ -518,7 +518,7 @@ def reminder_text(cfg):
     code = cfg["event_codes"][0]
     page = f"https://in.bookmyshow.com/movies/{cfg['city']}/{cfg['movie_slug']}/{code}"
     links = "\n".join(f"{pretty_date(d)}: {booking_url(cfg, code, d)}" for d in cfg["dates"])
-    return ("🔔 Avengers: Doomsday — Hyderabad (Prasads / Allu / AMB, 17 & 18 Dec)\n\n"
+    return ("🔔 Avengers: Doomsday — Hyderabad (Prasads / Allu / AMB / AAA, 17 & 18 Dec)\n\n"
             "Turn on BookMyShow's own alert so you hear the moment bookings open:\n"
             f"1. Open {page}\n"
             "2. Tap the 🔔 Notify me / Interested button and allow notifications "
