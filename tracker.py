@@ -691,28 +691,25 @@ def seat_lines(cfg, label, show):
 
 def diff_api(cfg, state, label, date, res, first_run):
     """Compare by SessionId. Returns list of (text, urgent, admin_only).
-    A show is announced ONCE: the first time it is bookable. Shows that
-    sell out and free up seats again are never announced a second time.
-    Seat classes for the new shows are included in the same message."""
+    A show is announced whenever it becomes bookable: newly listed, or
+    seats freed up again after it sold out. One message per batch, with
+    the seat classes for those shows inside it."""
     key = f"{label}|{date}"
     prev = state.setdefault("api_seen", {}).get(key)
-    alerted_all = state.setdefault("api_alerted", {})
-    if key not in alerted_all:
-        # upgrading a running bot: everything it has already seen counts as announced
-        alerted_all[key] = sorted((prev or {}).keys())
-    alerted = set(alerted_all[key])
     now = {s["sid"]: s for s in res["shows"]}
-    fresh = [s for s in now.values() if bookable(s["avail"]) and s["sid"] not in alerted]
+    fresh = [s for s in now.values() if bookable(s["avail"])
+             and (prev is None or s["sid"] not in prev or not bookable(prev[s["sid"]]))]
+    had_bookable = any(bookable(a) for a in (prev or {}).values())
     msgs = []
     if fresh:
         title = res.get("venue") or label
         link = booking_url(cfg, fresh[0]["event_code"] or cfg["event_codes"][0], date)
         if first_run:
             head = f"✅ Available now: {title}"
-        elif not alerted:
+        elif not had_bookable:
             head = f"🚨 TICKETS AVAILABLE: {title}"
         else:
-            head = f"🚨 New shows at {title}"
+            head = f"🚨 More tickets available at {title}"
         body, banners = [], []
         for s in sorted(fresh, key=show_sort_key):
             body.append(f"   • {s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
@@ -724,8 +721,6 @@ def diff_api(cfg, state, label, date, res, first_run):
         banner = f"🏆🏆 {' / '.join(dict.fromkeys(banners))} AVAILABLE 🏆🏆\n" if banners and not first_run else ""
         msgs.append((f"{banner}{head}\n🎬 Avengers: Doomsday — {pretty_date(date)}\n"
                      + "\n".join(body) + f"\n\n👉 {link}", not first_run, first_run))
-        alerted |= {s["sid"] for s in fresh}
-    alerted_all[key] = sorted(alerted)
     state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
     return msgs
 

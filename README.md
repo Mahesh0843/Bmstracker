@@ -11,7 +11,7 @@ This is a public Telegram bot. Anyone who sends **/start** to it gets an alert t
 | `/stop` | anyone | Unsubscribe |
 | `/subs` | admin | Subscriber count |
 
-**What subscribers get:** one 🚨 message per new show (never repeated), with its seat classes and prices. A show that sells out and frees up seats again is not announced a second time.
+**What subscribers get:** one 🚨 message (never repeated) whenever shows become bookable — newly listed, or seats freed up again after selling out — with their seat classes and prices.
 
 **What only you (the admin) get:** the first snapshot, ⚠️ blocked/error warnings, 💓 a 6-hourly heartbeat with the subscriber count, and a note when someone new subscribes.
 
@@ -133,7 +133,7 @@ Every ~3 check rounds the tracker also scans BookMyShow's Hyderabad movie list. 
 
 ## Seat classes in alerts
 
-BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, the 🚨 message for a new show lists its classes with seats, using the theatre's own names and prices:
+BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, the 🚨 message for shows that become bookable lists their classes with seats, using the theatre's own names and prices:
 
 ```
 🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆
@@ -144,4 +144,4 @@ BookMyShow's public showtime data gives availability per **seat class** (e.g. RE
       💎 GOLD (₹295) — almost full
 ```
 
-The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers`. Seats freeing up on a show that was already announced don't trigger a message; `/seats` shows the live picture any time, and `/classes` (admin) lists every class with its price.
+The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers`. A class freeing up on a show that is already bookable doesn't trigger a message; `/seats` shows the live picture any time, and `/classes` (admin) lists every class with its price.
