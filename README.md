@@ -98,7 +98,6 @@ After editing `config.json` (venues, dates, poll speed), run `docker compose up 
 | `dates` | 17 and 18 Dec | `YYYYMMDD` |
 | `venues` | Prasads / Allu / AMB | Matching ignores case and looks for the text anywhere in the BMS venue name |
 | `poll_seconds_min/max` | 90 / 180 | Keep ≥ 60 to avoid getting blocked |
-| `repeat_open_alert` | 2 | How many times the 🚨 alert is sent |
 | `heartbeat_hours` | 6 | Admin heartbeat |
 
 Secrets stay in `.env` (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_ID`, `PROXY_URL`). Never commit `.env`.
