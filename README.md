@@ -11,7 +11,7 @@ This is a public Telegram bot. Anyone who sends **/start** to it gets an alert t
 | `/stop` | anyone | Unsubscribe |
 | `/subs` | admin | Subscriber count |
 
-**What subscribers get:** 🚨 bookings open (sent twice), ➕ new shows added, 📅 a date opens on BMS.
+**What subscribers get:** one 🚨 message per new show (never repeated), with its seat classes and prices. A show that sells out and frees up seats again is not announced a second time.
 
 **What only you (the admin) get:** the first snapshot, ⚠️ blocked/error warnings, 💓 a 6-hourly heartbeat with the subscriber count, and a note when someone new subscribes.
 
@@ -132,15 +132,17 @@ Installs Docker, clones the repo, writes `.env`, tests BookMyShow access, then s
 
 Every ~3 check rounds the tracker also scans BookMyShow's Hyderabad movie list. When a movie appears that wasn't there before, subscribers get a 🆕 alert with the booking link. The first scan only records a baseline. Turn off with `"watch_new_movies": false`; change frequency with `movies_check_every`.
 
-## Seat-class alerts
+## Seat classes in alerts
 
-BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, subscribers get an alert when a tracked class newly has seats. Messages use the theatre's own class names and prices, e.g.
+BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, the 🚨 message for a new show lists its classes with seats, using the theatre's own names and prices:
 
 ```
 🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆
-AAA Cinemas: Ameerpet · SCREEN 1 · Fri 18 Dec 10:15 AM
-🏆 RECLINER (₹350) — available
-💎 GOLD (₹295) — almost full
+🚨 TICKETS AVAILABLE: AAA Cinemas: Ameerpet
+🎬 Avengers: Doomsday — Thu 17 Dec
+   • 07:30 PM — English · SCREEN 1 (almost full)
+      🏆 RECLINER (₹350) — available
+      💎 GOLD (₹295) — almost full
 ```
 
-The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers` by class-name keywords. Only the 🏆 class gets the banner line. `/seats` shows the current picture; `/classes` (admin) lists every class seen with its price. The first round after switching this on only records, so nobody gets a flood of alerts.
+The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers`. Seats freeing up on a show that was already announced don't trigger a message; `/seats` shows the live picture any time, and `/classes` (admin) lists every class with its price.

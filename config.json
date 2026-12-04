@@ -46,7 +46,7 @@
   "poll_seconds_max": 270,
   "heartbeat_hours": 6,
   "ntfy_topic": "",
-  "repeat_open_alert": 2,
+  "repeat_open_alert": 1,
   "auto_open_browser": false,
   "headless": true,
   "browser_channel": "",

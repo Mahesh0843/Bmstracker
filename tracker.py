@@ -677,28 +677,55 @@ def fmt_api_shows(shows):
     return "\n   • " + "\n   • ".join(lines)
 
 
+def seat_lines(cfg, label, show):
+    """Seat classes with seats for one English show, as extra lines."""
+    if not cfg.get("seat_tiers", {}).get("enabled") or not seat_shows(cfg, [show]):
+        return [], None
+    tiers = tiers_now(cfg, label, show)
+    cats = {c["name"]: c for c in show["cats"]}
+    lines = [f"      {TIER_ICON[t]} {n} ({fmt_price(cats[n]['price'])}) — "
+             f"{AVAIL_LABEL.get(cats[n]['avail'], '')}" for t in TIERS for n in tiers.get(t, [])]
+    top = " / ".join(f"{n} {fmt_price(cats[n]['price'])}" for n in tiers.get("legendary", []))
+    return lines, top or None
+
+
 def diff_api(cfg, state, label, date, res, first_run):
     """Compare by SessionId. Returns list of (text, urgent, admin_only).
-    Only bookable (not sold-out) shows are ever reported: shows that become
-    bookable — newly listed or released again — go to everyone."""
+    A show is announced ONCE: the first time it is bookable. Shows that
+    sell out and free up seats again are never announced a second time.
+    Seat classes for the new shows are included in the same message."""
     key = f"{label}|{date}"
     prev = state.setdefault("api_seen", {}).get(key)
+    alerted_all = state.setdefault("api_alerted", {})
+    if key not in alerted_all:
+        # upgrading a running bot: everything it has already seen counts as announced
+        alerted_all[key] = sorted((prev or {}).keys())
+    alerted = set(alerted_all[key])
     now = {s["sid"]: s for s in res["shows"]}
-    avail = [s for s in now.values() if bookable(s["avail"])]
-    link = booking_url(cfg, (avail[0]["event_code"] if avail else cfg["event_codes"][0]), date)
+    fresh = [s for s in now.values() if bookable(s["avail"]) and s["sid"] not in alerted]
     msgs = []
-    title = res.get("venue") or label
-    had_bookable = any(bookable(a) for a in (prev or {}).values())
-    if prev is None or not had_bookable:
-        if avail:
-            head = "✅ Available now" if first_run else "🚨 TICKETS AVAILABLE"
-            msgs.append((f"{head}: {title}\n🎬 Avengers: Doomsday — {pretty_date(date)}"
-                         f"{fmt_api_shows(avail)}\n\n👉 {link}", not first_run, first_run))
-    else:
-        fresh = [s for s in avail if s["sid"] not in prev or not bookable(prev[s["sid"]])]
-        if fresh:
-            msgs.append((f"🚨 More tickets available at {title} — {pretty_date(date)}"
-                         f"{fmt_api_shows(fresh)}\n\n👉 {link}", True, False))
+    if fresh:
+        title = res.get("venue") or label
+        link = booking_url(cfg, fresh[0]["event_code"] or cfg["event_codes"][0], date)
+        if first_run:
+            head = f"✅ Available now: {title}"
+        elif not alerted:
+            head = f"🚨 TICKETS AVAILABLE: {title}"
+        else:
+            head = f"🚨 New shows at {title}"
+        body, banners = [], []
+        for s in sorted(fresh, key=show_sort_key):
+            body.append(f"   • {s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
+                        f"{' · ' + s['screen'] if s.get('screen') else ''} ({s['label']})")
+            extra, top = seat_lines(cfg, label, s)
+            body += extra
+            if top:
+                banners.append(top)
+        banner = f"🏆🏆 {' / '.join(dict.fromkeys(banners))} AVAILABLE 🏆🏆\n" if banners and not first_run else ""
+        msgs.append((f"{banner}{head}\n🎬 Avengers: Doomsday — {pretty_date(date)}\n"
+                     + "\n".join(body) + f"\n\n👉 {link}", not first_run, first_run))
+        alerted |= {s["sid"] for s in fresh}
+    alerted_all[key] = sorted(alerted)
     state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
     return msgs
 
@@ -797,26 +824,6 @@ def show_sort_key(s):
         return datetime.min
 
 
-def diff_seats(cfg, state, label, date, res, first_run):
-    """Alert when a tiered seat class newly has seats. Returns texts.
-    first_run=True only records (no alerts): pass it for the tracker's first
-    round AND the first round after seat tracking is switched on."""
-    if not cfg.get("seat_tiers", {}).get("enabled"):
-        return []
-    seen = state.setdefault("seat_seen", {})
-    msgs = []
-    for s in seat_shows(cfg, res["shows"]):
-        now = tiers_now(cfg, label, s)
-        key = f"{label}|{s['sid']}"
-        before = seen.get(key, {})
-        fresh = {t: n for t, n in now.items() if set(n) - set(before.get(t, []))}
-        seen[key] = now
-        if fresh and not first_run:
-            link = booking_url(cfg, s["event_code"] or cfg["event_codes"][0], date)
-            msgs.append(fmt_seat_show(cfg, label, res.get("venue"), date, s, now) + f"\n\n👉 {link}")
-    return msgs
-
-
 def seats_summary(cfg, results):
     lines = []
     for (label, date), res in results.items():
@@ -849,7 +856,6 @@ def run_api(cfg, args):
     fail_streak, warned_blocked = 0, False
     last_heartbeat, rounds = time.time(), 0
     log("Tracker started (API mode, no browser).")
-    seat_baseline = first_run or "seat_seen" not in state
     while True:
         missing = [l for l in cfg["venues"] if not (cfg.get("venue_codes", {}).get(l)
                                                      or state.get("venue_codes", {}).get(l))]
@@ -877,16 +883,10 @@ def run_api(cfg, args):
                 log(f"{label} {pretty_date(date)} → {merged['status']} "
                     f"{len(merged['shows'])} shows {merged.get('detail', '')}")
                 if merged["status"] == "ok":
+                    # one message per new batch of shows; never repeated
                     for text, urgent, admin_only in diff_api(cfg, state, label, date, merged, first_run):
-                        repeats = cfg.get("repeat_open_alert", 1) if text.startswith("🚨") else 1
-                        for i in range(max(1, repeats)):
-                            send_alert(cfg, text, urgent=urgent, admin_only=admin_only)
-                            if i < repeats - 1:
-                                time.sleep(15)
-                    for text in diff_seats(cfg, state, label, date, merged, seat_baseline):
-                        send_alert(cfg, text, urgent=text.startswith("🏆"))
+                        send_alert(cfg, text, urgent=urgent, admin_only=admin_only)
         rounds += 1
-        seat_baseline = False
 
         checked = [r for r in results.values() if r["status"] != "no_code"]
         bad = [r for r in checked if r["status"] in ("blocked", "error")]

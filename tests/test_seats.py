@@ -65,7 +65,7 @@ assert "💎 PRIME (₹350) — almost full" in msg and "Legendary" not in msg a
 no_leg = dict(shows[0], cats=[dict(c, avail="0") if c["name"] == "RECLINER" else c for c in shows[0]["cats"]])
 assert not tracker.fmt_seat_show(cfg, "AMB", venue, D, no_leg, tracker.tiers_now(cfg, "AMB", no_leg)).startswith("🏆")
 
-# --- full loop: round 1 records silently (both venues), round 2 alerts only changes
+# --- full loop: one message per new show (with its seat classes), nothing on reopen
 replies = {}
 def fake_check(code, date, match):
     st, v, sh = tracker.parse_venue_json(replies[code], date, match)
@@ -75,44 +75,51 @@ tracker.time.sleep = lambda s: None
 tracker.random.uniform = lambda a, b: 0
 sent = []
 tracker.send_alert = lambda cfg_, text, urgent=False, admin_only=False: sent.append((text, urgent, admin_only))
+subs = lambda: [x for x in sent if not x[2]]
 
-loop_cfg = dict(cfg, venues={"AMB Cinemas": ["amb"], "Allu Cinemas": ["allu"]},
-                venue_codes={"AMB Cinemas": ["AMBH"], "Allu Cinemas": ["ALUC"]},
-                dates=[D], movie_match="doomsday", poll_seconds_min=1, poll_seconds_max=1)
+loop_cfg = dict(cfg, venues={"AMB Cinemas": ["amb"], "AAA Cinemas": ["aaa"]},
+                venue_codes={"AMB Cinemas": ["AMBH"], "AAA Cinemas": ["ACAS"]},
+                dates=[D], movie_match="doomsday", poll_seconds_min=1, poll_seconds_max=1, repeat_open_alert=1)
 amb_cats = [cat("RECLINER", "650.00", "0"), cat("PRIME", "350.00", "1"), cat("CLASSIC", "250.00", "3")]
-allu_cats = [cat("DOLBY RECLINER", "500.00", "3"), cat("DOLBY GOLD", "300.00", "3")]
+aaa_cats = [cat("RECLINER", "350.00", "3"), cat("GOLD", "295.00", "1")]
 replies["AMBH"] = reply([child("Avengers: Doomsday - English", [show(11, "10:30 PM", amb_cats)])])
-replies["ALUC"] = reply([child("Avengers: Doomsday - English", [show(11, "07:00 PM", allu_cats)])],
-                        venue="Allu Cinemas: Kokapet")
+replies["ACAS"] = reply([child("Avengers: Doomsday - English", [])], venue="AAA Cinemas: Ameerpet")
 once = argparse.Namespace(once=True, dump=False)
 
-tracker.run_api(loop_cfg, once)                       # round 1 (first run)
-assert not [t for t, _, a in sent if not a], f"round 1 must not alert subscribers: {sent}"
+tracker.run_api(loop_cfg, once)                       # round 1 (first run): admin only
+assert not subs(), f"round 1 must not alert subscribers: {sent}"
 sent.clear()
-tracker.run_api(loop_cfg, once)                       # round 2, nothing changed
-assert not [t for t, _, a in sent if "🏆" in t or "💎" in t], sent
+tracker.run_api(loop_cfg, once)                       # nothing changed
+assert not subs(), sent
 
-# live bot already running, seat tracking just switched on: still silent first round
-state = json.loads(tracker.STATE_PATH.read_text()); state.pop("seat_seen")
-tracker.STATE_PATH.write_text(json.dumps(state))
-sent.clear()
-tracker.run_api(loop_cfg, once)
-assert not [t for t, _, _ in sent if "🏆" in t or "💎" in t or "✨" in t], f"switch-on must be silent: {sent}"
-
-# AMB recliners free up -> one urgent legendary alert to everyone
+# AMB recliners free up on an existing show -> NOT a new show -> silent
 replies["AMBH"] = reply([child("Avengers: Doomsday - English",
                                [show(11, "10:30 PM", [dict(amb_cats[0], AvailStatus="3")] + amb_cats[1:])])])
 sent.clear()
 tracker.run_api(loop_cfg, once)
-seat_alerts = [(t, u, a) for t, u, a in sent if "AVAILABLE 🏆🏆" in t]
-assert len(seat_alerts) == 1 and seat_alerts[0][1] is True and seat_alerts[0][2] is False, sent
-assert "AMB" in seat_alerts[0][0] and "Allu" not in seat_alerts[0][0]
-print(seat_alerts[0][0], "\n")
+assert not subs(), f"seats freeing up on an existing show must be silent: {sent}"
+
+# a NEW show opens at AAA -> exactly ONE message, with banner and classes inside
+replies["ACAS"] = reply([child("Avengers: Doomsday - English", [show(21, "07:30 PM", aaa_cats, "SCREEN 1")])],
+                        venue="AAA Cinemas: Ameerpet")
 sent.clear()
 tracker.run_api(loop_cfg, once)
-assert not [t for t, _, _ in sent if "🏆" in t], "no repeat"
+assert len(subs()) == 1, f"exactly one notification: {sent}"
+text, urgent, _ = subs()[0]
+print(text, "\n")
+assert text.startswith("🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆") and urgent
+assert "07:30 PM" in text and "SCREEN 1" in text and "GOLD (₹295) — almost full" in text and "AMB" not in text
 
-# summary for /seats
-print(tracker.BOT.seats_text if tracker.BOT else tracker.seats_summary(
-    loop_cfg, {("AMB Cinemas", D): fake_check("AMBH", D, "doomsday")}))
+# it sells out and reopens -> silent
+replies["ACAS"] = reply([child("Avengers: Doomsday - English",
+                               [show(21, "07:30 PM", [dict(c, AvailStatus="0") for c in aaa_cats])])],
+                        venue="AAA Cinemas: Ameerpet")
+tracker.run_api(loop_cfg, once)
+replies["ACAS"] = reply([child("Avengers: Doomsday - English", [show(21, "07:30 PM", aaa_cats)])],
+                        venue="AAA Cinemas: Ameerpet")
+sent.clear()
+tracker.run_api(loop_cfg, once)
+assert not subs(), f"reopened show must be silent: {sent}"
+
+print(tracker.seats_summary(loop_cfg, {("AAA Cinemas", D): fake_check("ACAS", D, "doomsday")}))
 print("SEAT TESTS PASSED")
