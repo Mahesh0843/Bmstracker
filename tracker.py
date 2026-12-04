@@ -691,9 +691,10 @@ def seat_lines(cfg, label, show):
 
 def diff_api(cfg, state, label, date, res, first_run):
     """Compare by SessionId. Returns list of (text, urgent, admin_only).
-    A show is announced whenever it becomes bookable: newly listed, or
-    seats freed up again after it sold out. One message per batch, with
-    the seat classes for those shows inside it."""
+    Only NEW show timings are announced: a show that has never been
+    bookable before (newly added, or listed sold out and opening for the
+    first time). Seats freeing up again on an existing show are silent.
+    One message per batch, with the seat classes inside it."""
     key = f"{label}|{date}"
     prev = state.setdefault("api_seen", {}).get(key)
     now = {s["sid"]: s for s in res["shows"]}
@@ -705,11 +706,12 @@ def diff_api(cfg, state, label, date, res, first_run):
         ever_all[key] = sorted((prev or {}).keys())
     ever = set(ever_all[key])
     msgs = []
+    if not first_run:
+        fresh = [s for s in fresh if s["sid"] not in ever]   # new show timings only
     if fresh:
         title = res.get("venue") or label
         link = booking_url(cfg, fresh[0]["event_code"] or cfg["event_codes"][0], date)
         new = [s for s in fresh if s["sid"] not in ever]
-        back = [s for s in fresh if s not in new]
         banners = []
 
         def lines(group):
@@ -726,16 +728,8 @@ def diff_api(cfg, state, label, date, res, first_run):
         if first_run:
             parts = [f"✅ Available now: {title}", f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(fresh)
         else:
-            parts = []
-            if new:
-                parts += [f"🆕 NEW SHOW{'S' if len(new) > 1 else ''} at {title}",
-                          f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(new)
-            if back:
-                if new:
-                    parts += ["", "🔁 Also seats back on:"] + lines(back)
-                else:
-                    parts += [f"🔁 Seats back at {title}",
-                              f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(back)
+            parts = [f"🆕 NEW SHOW{'S' if len(new) > 1 else ''} at {title}",
+                     f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(new)
         banner = f"🏆🏆 {' / '.join(dict.fromkeys(banners))} AVAILABLE 🏆🏆\n" if banners and not first_run else ""
         msgs.append((banner + "\n".join(parts) + f"\n\n👉 {link}", not first_run, first_run))
     ever_all[key] = sorted(ever | {sid for sid, s in now.items() if bookable(s["avail"])})

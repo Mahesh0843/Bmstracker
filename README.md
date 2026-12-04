@@ -11,7 +11,7 @@ This is a public Telegram bot. Anyone who sends **/start** to it gets an alert t
 | `/stop` | anyone | Unsubscribe |
 | `/subs` | admin | Subscriber count |
 
-**What subscribers get:** one message (never repeated) whenever shows become bookable, with their seat classes and prices. Brand-new shows are headed **🆕 NEW SHOW**; shows that sold out and freed up seats again are headed **🔁 Seats back**. If both happen at once, they share one message with the new shows first.
+**What subscribers get:** one **🆕 NEW SHOW** message (never repeated) when a new show timing is added, with its seat classes and prices. Seats freeing up again on a show that already existed don't send anything.
 
 **What only you (the admin) get:** the first snapshot, ⚠️ blocked/error warnings, 💓 a 6-hourly heartbeat with the subscriber count, and a note when someone new subscribes.
 
@@ -133,7 +133,7 @@ Every ~3 check rounds the tracker also scans BookMyShow's Hyderabad movie list. 
 
 ## Seat classes in alerts
 
-BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, the 🚨 message for shows that become bookable lists their classes with seats, using the theatre's own names and prices:
+BookMyShow's public showtime data gives availability per **seat class** (e.g. RECLINER, GOLD), not per row. For English Doomsday shows, the 🆕 NEW SHOW message lists its classes with seats, using the theatre's own names and prices:
 
 ```
 🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆
@@ -144,4 +144,4 @@ BookMyShow's public showtime data gives availability per **seat class** (e.g. RE
       💎 GOLD (₹295) — almost full
 ```
 
-The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers`. A class freeing up on a show that is already bookable doesn't trigger a message; `/seats` shows the live picture any time, and `/classes` (admin) lists every class with its price.
+The icon shows how prized the class is (🏆 top, 💎 next, ✨ third), set per theatre in `config.json` under `seat_tiers.tiers`. Seats or classes freeing up on an existing show don't trigger a message; `/seats` shows the live picture any time, and `/classes` (admin) lists every class with its price.

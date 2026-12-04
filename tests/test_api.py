@@ -85,22 +85,19 @@ assert m[0][1:] == (True, False) and m[0][0].count("•") == 1
 m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(added, "5", "2")), first_run=False)
 assert len(m) == 1 and m[0][0].startswith("🆕 NEW SHOW at") and "02:00 PM" in m[0][0], m
 
-# shows sell out (silent), then free up seats again -> ONE message listing the reopened shows
+# shows sell out, then free up seats again -> SILENT (not a new show)
 sold = setv(setv(setv(added, "1", "0"), "4", "0"), "5", "0")
 assert tracker.diff_api(cfg, state, "Prasads", D, res(sold), first_run=False) == []
-m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(sold, "4", "3")), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🔁 Seats back at") and "NEW" not in m[0][0], m
-assert "11:30 AM" in m[0][0] and m[0][0].count("•") == 1 and m[0][1:] == (True, False), m
+assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(sold, "4", "3")), first_run=False) == [], "reopen -> silent"
 
-# a new show AND a reopened one in the same round -> ONE message, new first
+# a new show timing added while another reopens -> ONE message with only the new show
 both = setv(sold, "5", "3") + [{"sid": "6", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
                                 "time": "09:00 PM", "screen": "", "avail": "3", "label": "available", "cats": []}]
 m = tracker.diff_api(cfg, state, "Prasads", D, res(both), first_run=False)
-assert len(m) == 1, m
-txt = m[0][0]
-assert txt.startswith("🆕 NEW SHOW at") and "🔁 Also seats back on:" in txt, txt
-assert txt.index("09:00 PM") < txt.index("🔁") < txt.index("02:00 PM"), txt
-print(txt, "\n")
+assert len(m) == 1 and m[0][0].startswith("🆕 NEW SHOW at") and "09:00 PM" in m[0][0], m
+assert "02:00 PM" not in m[0][0] and m[0][0].count("•") == 1 and m[0][1:] == (True, False), m
+print(m[0][0], "\n")
+
 # availability level changes while bookable -> silent
 assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(both, "6", "1")), first_run=False) == []
 
