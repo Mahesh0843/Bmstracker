@@ -107,7 +107,7 @@ tracker.run_api(loop_cfg, once)
 assert len(subs()) == 1, f"exactly one notification: {sent}"
 text, urgent, _ = subs()[0]
 print(text, "\n")
-assert text.startswith("🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆") and urgent
+assert text.startswith("🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆\n🆕 NEW SHOW at") and urgent
 assert "07:30 PM" in text and "SCREEN 1" in text and "GOLD (₹295) — almost full" in text and "AMB" not in text
 
 # it sells out (silent) and reopens -> ONE message again
@@ -120,7 +120,7 @@ replies["ACAS"] = reply([child("Avengers: Doomsday - English", [show(21, "07:30 
                         venue="AAA Cinemas: Ameerpet")
 sent.clear()
 tracker.run_api(loop_cfg, once)
-assert len(subs()) == 1 and "07:30 PM" in subs()[0][0] and "RECLINER (₹350)" in subs()[0][0], \
+assert len(subs()) == 1 and "🔁 Seats back at" in subs()[0][0] and "RECLINER (₹350)" in subs()[0][0], \
     f"reopened show -> exactly one message: {sent}"
 
 print(tracker.seats_summary(loop_cfg, {("AAA Cinemas", D): fake_check("ACAS", D, "doomsday")}))

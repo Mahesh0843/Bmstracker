@@ -78,27 +78,38 @@ assert tracker.diff_api(cfg, state, "Prasads", D, res(sold_new), first_run=False
 added = sold_new + [{"sid": "4", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
                      "time": "11:30 AM", "screen": "", "avail": "3", "label": "available", "cats": []}]
 m = tracker.diff_api(cfg, state, "Prasads", D, res(added), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🚨 More tickets available") and "11:30 AM" in m[0][0], m
+assert len(m) == 1 and m[0][0].startswith("🆕 NEW SHOW at") and "11:30 AM" in m[0][0], m
 assert m[0][1:] == (True, False) and m[0][0].count("•") == 1
 
-# sid 5 was sold out, now bookable -> announced
+# sid 5 was listed sold out and opens for the first time -> still a NEW show
 m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(added, "5", "2")), first_run=False)
-assert len(m) == 1 and "02:00 PM" in m[0][0], m
+assert len(m) == 1 and m[0][0].startswith("🆕 NEW SHOW at") and "02:00 PM" in m[0][0], m
 
 # shows sell out (silent), then free up seats again -> ONE message listing the reopened shows
 sold = setv(setv(setv(added, "1", "0"), "4", "0"), "5", "0")
 assert tracker.diff_api(cfg, state, "Prasads", D, res(sold), first_run=False) == []
 m = tracker.diff_api(cfg, state, "Prasads", D, res(setv(sold, "4", "3")), first_run=False)
-assert len(m) == 1 and "11:30 AM" in m[0][0] and m[0][0].count("•") == 1 and m[0][1:] == (True, False), m
+assert len(m) == 1 and m[0][0].startswith("🔁 Seats back at") and "NEW" not in m[0][0], m
+assert "11:30 AM" in m[0][0] and m[0][0].count("•") == 1 and m[0][1:] == (True, False), m
+
+# a new show AND a reopened one in the same round -> ONE message, new first
+both = setv(sold, "5", "3") + [{"sid": "6", "event_code": "ET00439706", "name": "Avengers: Doomsday - English",
+                                "time": "09:00 PM", "screen": "", "avail": "3", "label": "available", "cats": []}]
+m = tracker.diff_api(cfg, state, "Prasads", D, res(both), first_run=False)
+assert len(m) == 1, m
+txt = m[0][0]
+assert txt.startswith("🆕 NEW SHOW at") and "🔁 Also seats back on:" in txt, txt
+assert txt.index("09:00 PM") < txt.index("🔁") < txt.index("02:00 PM"), txt
+print(txt, "\n")
 # availability level changes while bookable -> silent
-assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(sold, "4", "1")), first_run=False) == []
+assert tracker.diff_api(cfg, state, "Prasads", D, res(setv(both, "6", "1")), first_run=False) == []
 
 # venue with nothing (or only sold-out shows), then bookable shows -> TICKETS AVAILABLE
 st2 = {}
 assert tracker.diff_api(cfg, st2, "AMB Cinemas", D, res([]), first_run=True) == []
 assert tracker.diff_api(cfg, st2, "AMB Cinemas", D, res(setv(setv(base, "1", "0"), "3", "0")), first_run=False) == []
 m = tracker.diff_api(cfg, st2, "AMB Cinemas", D, res(base), first_run=False)
-assert len(m) == 1 and m[0][0].startswith("🚨 TICKETS AVAILABLE") and m[0][1:] == (True, False), m
+assert len(m) == 1 and m[0][0].startswith("🆕 NEW SHOWS at") and m[0][1:] == (True, False), m
 
 # updating a running bot: shows it already knew as bookable stay quiet
 old = {"api_seen": {f"Prasads|{D}": {"1": "1", "2": "0", "3": "1"}}}

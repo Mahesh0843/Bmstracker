@@ -699,28 +699,46 @@ def diff_api(cfg, state, label, date, res, first_run):
     now = {s["sid"]: s for s in res["shows"]}
     fresh = [s for s in now.values() if bookable(s["avail"])
              and (prev is None or s["sid"] not in prev or not bookable(prev[s["sid"]]))]
-    had_bookable = any(bookable(a) for a in (prev or {}).values())
+    # shows that have ever been bookable: anything else opening is a NEW show
+    ever_all = state.setdefault("api_ever", {})
+    if key not in ever_all:   # updating a running bot: everything already seen counts as known
+        ever_all[key] = sorted((prev or {}).keys())
+    ever = set(ever_all[key])
     msgs = []
     if fresh:
         title = res.get("venue") or label
         link = booking_url(cfg, fresh[0]["event_code"] or cfg["event_codes"][0], date)
+        new = [s for s in fresh if s["sid"] not in ever]
+        back = [s for s in fresh if s not in new]
+        banners = []
+
+        def lines(group):
+            out = []
+            for s in sorted(group, key=show_sort_key):
+                out.append(f"   • {s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
+                           f"{' · ' + s['screen'] if s.get('screen') else ''} ({s['label']})")
+                extra, top = seat_lines(cfg, label, s)
+                out += extra
+                if top:
+                    banners.append(top)
+            return out
+
         if first_run:
-            head = f"✅ Available now: {title}"
-        elif not had_bookable:
-            head = f"🚨 TICKETS AVAILABLE: {title}"
+            parts = [f"✅ Available now: {title}", f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(fresh)
         else:
-            head = f"🚨 More tickets available at {title}"
-        body, banners = [], []
-        for s in sorted(fresh, key=show_sort_key):
-            body.append(f"   • {s['time']} — {s['name'].replace('Avengers: Doomsday', '').strip(' -') or '2D'}"
-                        f"{' · ' + s['screen'] if s.get('screen') else ''} ({s['label']})")
-            extra, top = seat_lines(cfg, label, s)
-            body += extra
-            if top:
-                banners.append(top)
+            parts = []
+            if new:
+                parts += [f"🆕 NEW SHOW{'S' if len(new) > 1 else ''} at {title}",
+                          f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(new)
+            if back:
+                if new:
+                    parts += ["", "🔁 Also seats back on:"] + lines(back)
+                else:
+                    parts += [f"🔁 Seats back at {title}",
+                              f"🎬 Avengers: Doomsday — {pretty_date(date)}"] + lines(back)
         banner = f"🏆🏆 {' / '.join(dict.fromkeys(banners))} AVAILABLE 🏆🏆\n" if banners and not first_run else ""
-        msgs.append((f"{banner}{head}\n🎬 Avengers: Doomsday — {pretty_date(date)}\n"
-                     + "\n".join(body) + f"\n\n👉 {link}", not first_run, first_run))
+        msgs.append((banner + "\n".join(parts) + f"\n\n👉 {link}", not first_run, first_run))
+    ever_all[key] = sorted(ever | {sid for sid, s in now.items() if bookable(s["avail"])})
     state["api_seen"][key] = {sid: s["avail"] for sid, s in now.items()}
     return msgs
 

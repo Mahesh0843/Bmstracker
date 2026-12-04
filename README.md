@@ -11,7 +11,7 @@ This is a public Telegram bot. Anyone who sends **/start** to it gets an alert t
 | `/stop` | anyone | Unsubscribe |
 | `/subs` | admin | Subscriber count |
 
-**What subscribers get:** one 🚨 message (never repeated) whenever shows become bookable — newly listed, or seats freed up again after selling out — with their seat classes and prices.
+**What subscribers get:** one message (never repeated) whenever shows become bookable, with their seat classes and prices. Brand-new shows are headed **🆕 NEW SHOW**; shows that sold out and freed up seats again are headed **🔁 Seats back**. If both happen at once, they share one message with the new shows first.
 
 **What only you (the admin) get:** the first snapshot, ⚠️ blocked/error warnings, 💓 a 6-hourly heartbeat with the subscriber count, and a note when someone new subscribes.
 
@@ -137,7 +137,7 @@ BookMyShow's public showtime data gives availability per **seat class** (e.g. RE
 
 ```
 🏆🏆 RECLINER ₹350 AVAILABLE 🏆🏆
-🚨 TICKETS AVAILABLE: AAA Cinemas: Ameerpet
+🆕 NEW SHOW at AAA Cinemas: Ameerpet
 🎬 Avengers: Doomsday — Thu 17 Dec
    • 07:30 PM — English · SCREEN 1 (almost full)
       🏆 RECLINER (₹350) — available
