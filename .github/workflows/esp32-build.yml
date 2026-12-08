@@ -35,14 +35,18 @@ jobs:
           arduino-cli core install esp32:esp32
           arduino-cli lib install "ArduinoJson@7.4.1"
       - name: List board options (for debugging)
-        run: arduino-cli board details -b esp32:esp32:esp32s3 --list-configuration-options | grep -E "^(Partition|PSRAM|Flash Size|USB CDC)|^ +[A-Za-z0-9_]+ +.*(16|8M|OPI|Enabled|spiffs)" | head -60 || true
+        run: arduino-cli board details -b esp32:esp32:esp32s3 | grep -iE "partition|spiffs|16MB|8MB" | head -40 || true
       - name: Compile for ESP32-S3 N16R8
         run: |
-          arduino-cli compile \
-            --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=default_16MB,CDCOnBoot=cdc" \
-            --build-property "build.extra_flags=-DTLS_INSECURE=${{ matrix.tls_insecure }}" \
-            --export-binaries --warnings default \
-            esp32/bms_tracker
+          for scheme in default_16MB default_8MB default; do
+            echo "== trying PartitionScheme=$scheme"
+            if arduino-cli compile \
+              --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=$scheme,CDCOnBoot=cdc" \
+              --build-property "build.extra_flags=-DTLS_INSECURE=${{ matrix.tls_insecure }}" \
+              --export-binaries --warnings default \
+              esp32/bms_tracker; then echo "SCHEME_OK=$scheme"; exit 0; fi
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: matrix.tls_insecure == 1
         with:
