@@ -294,6 +294,7 @@ int broadcast(const String& text) {
 
 void handleMessage(const std::string& chat, String text) {
   text.trim();
+  String full = text;  // keep the whole message (/import carries a list)
   int sp = text.indexOf(' ');
   if (sp > 0) text = text.substring(0, sp);
   int at = text.indexOf('@');
@@ -322,6 +323,22 @@ void handleMessage(const std::string& chat, String text) {
     int total = subs.size();
     int ok = broadcast("🧪 Test alert from the Doomsday tracker. If you can read this, new-show alerts will reach you.");
     tgSend(chat, "🧪 Test alert delivered to " + String(ok) + " of " + String(total) + " subscribers.");
+  } else if (text == "/import" && isAdmin) {  // paste subscriber IDs from the old Azure bot
+    int added = 0;
+    String num;
+    for (unsigned i = 7; i <= full.length(); i++) {  // 7 = after "/import"
+      char ch = i < full.length() ? full[i] : ' ';
+      if (isdigit((unsigned char)ch) || (ch == '-' && num.length() == 0)) {
+        num += ch;
+      } else {
+        String digits = num;
+        digits.replace("-", "");
+        if (digits.length() >= 5 && subs.insert(num.c_str()).second) added++;
+        num = "";
+      }
+    }
+    saveSubs();
+    tgSend(chat, "📥 Imported " + String(added) + " new subscribers. Total now: " + String(subs.size()) + ".");
   } else if (text == "/subs" && isAdmin) {
     tgSend(chat, "👥 " + String(subs.size()) + " subscribers");
   } else {
