@@ -4,8 +4,8 @@
 //
 // Arduino IDE settings for the N16R8 board (see esp32/README.md):
 //   Board: "ESP32S3 Dev Module"   PSRAM: "OPI PSRAM"   Flash Size: "16MB (128Mb)"
-//   Partition Scheme: "Default 16MB with spiffs (6.25MB APP/3.43MB SPIFFS)"
-//   (the settings are saved on flash in LittleFS, which needs the spiffs partition)
+//   Partition Scheme: "8M with spiffs (3MB APP/1.5MB SPIFFS)"
+//   (settings are saved on flash in LittleFS, which needs a spiffs partition)
 //   USB CDC On Boot: "Enabled"
 // Libraries: ArduinoJson 7.x. Core: esp32 by Espressif 3.x.
 
@@ -26,7 +26,7 @@ using namespace bms;
 // ------------------------------------------------------------------ globals
 static const char* API_BASE = "https://cinemas.bookmyshow.com/api";
 static const char* API_UA = "bmstracker/1.0 (personal ticket alert bot)";
-static const int BOOT_PIN = 0;  // hold the BOOT button at power-up to redo Wi-Fi setup
+static const int SETUP_BTN_PIN = 0;  // hold the BOOT button at power-up to redo Wi-Fi setup
 
 Config CFG;
 State ST;
@@ -540,13 +540,13 @@ void runChecks() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  pinMode(BOOT_PIN, INPUT_PULLUP);
+  pinMode(SETUP_BTN_PIN, INPUT_PULLUP);
   if (!LittleFS.begin(true)) logln("⚠ LittleFS failed to mount");
 
   // Hold BOOT for 3 s at power-up to wipe Wi-Fi/bot settings and redo setup.
   unsigned long t0 = millis();
-  while (digitalRead(BOOT_PIN) == LOW && millis() - t0 < 3000) delay(50);
-  if (digitalRead(BOOT_PIN) == LOW) {
+  while (digitalRead(SETUP_BTN_PIN) == LOW && millis() - t0 < 3000) delay(50);
+  if (digitalRead(SETUP_BTN_PIN) == LOW) {
     LittleFS.remove("/cfg.json");
     logln("Settings cleared.");
   }

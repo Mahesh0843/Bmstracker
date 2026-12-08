@@ -38,7 +38,7 @@ jobs:
         run: arduino-cli board details -b esp32:esp32:esp32s3 | grep -iE "partition|spiffs|16MB|8MB" | head -40 || true
       - name: Compile for ESP32-S3 N16R8
         run: |
-          for scheme in default_16MB default_8MB default; do
+          for scheme in default_8MB; do
             echo "== trying PartitionScheme=$scheme"
             if arduino-cli compile \
               --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=$scheme,CDCOnBoot=cdc" \
