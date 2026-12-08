@@ -412,7 +412,8 @@ VenueResult fetchVenueOnce(const String& code, const String& date) {
   String body = http.getString();
   http.end();
   JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
+  DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter),
+                                              DeserializationOption::NestingLimit(40));  // BMS nests ~11 levels; default on ESP is 10
   if (err) {
     out.status = "blocked";  // same as the Python bot: a reply that isn't JSON counts as blocked
     String head = body.substring(0, 60);
