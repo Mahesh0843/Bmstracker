@@ -367,14 +367,15 @@ String trimmed(String s) {
   return s;
 }
 
-VenueResult fetchVenue(const String& code, const String& date) {
+VenueResult fetchVenueOnce(const String& code, const String& date) {
   VenueResult out;
   WiFiClientSecure client;
   configureTls(client);
   HTTPClient http;
-  http.useHTTP10(true);  // no chunked encoding, so the JSON can be read as a plain stream
+  // Same request as the Python bot: plain HTTP/1.1 GET, honest User-Agent, JSON, no compression.
   http.setTimeout(25000);
   http.setUserAgent(API_UA);
+  http.addHeader("Accept-Encoding", "identity");
   String url = String(API_BASE) + "/getShowtimesByVenue?venueCode=" + code + "&dateCode=" + date;
   if (!http.begin(client, url)) {
     out.status = "error";
@@ -407,12 +408,18 @@ VenueResult fetchVenue(const String& code, const String& date) {
   st["Categories"][0]["AvailStatus"] = true;
   st["Categories"][0]["CurPrice"] = true;
 
-  JsonDocument doc;
-  DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+  // getString() decodes chunked replies; the body lives in PSRAM.
+  String body = http.getString();
   http.end();
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, body, DeserializationOption::Filter(filter));
   if (err) {
-    out.status = "blocked";  // HTML challenge page instead of JSON
-    out.detail = std::string("non-JSON reply (") + err.c_str() + ")";
+    out.status = "blocked";  // same as the Python bot: a reply that isn't JSON counts as blocked
+    String head = body.substring(0, 60);
+    head.replace("\n", " ");
+    head.replace("\r", " ");
+    out.detail = std::string("non-JSON reply (") + err.c_str() + ", " + std::to_string(body.length()) +
+                 " bytes: " + head.c_str() + ")";
     return out;
   }
 
@@ -454,6 +461,16 @@ VenueResult fetchVenue(const String& code, const String& date) {
     }
   }
   return out;
+}
+
+VenueResult fetchVenue(const String& code, const String& date) {
+  VenueResult r = fetchVenueOnce(code, date);
+  if (r.status == "blocked" || r.status == "error") {  // one quick retry on a fresh connection
+    delay(2500);
+    VenueResult r2 = fetchVenueOnce(code, date);
+    if (r2.status == "ok" || r2.status == "date_not_open") return r2;
+  }
+  return r;
 }
 
 // ------------------------------------------------------------ check round
@@ -507,9 +524,15 @@ void runChecks() {
     checked++;
     if (e.res.status == "blocked" || e.res.status == "error") bad++;
   }
+  String why;
+  for (auto& e : results)
+    if ((e.res.status == "blocked" || e.res.status == "error") && !e.res.detail.empty()) {
+      why = "\n\nℹ️ " + toStr(e.label) + " " + toStr(prettyDate(e.date)) + ": " + toStr(e.res.detail);
+      break;
+    }
   failStreak = (checked && bad == checked) ? failStreak + 1 : 0;
   if (failStreak >= 3 && !warnedBlocked) {
-    toAdmin("⚠️ Tracker can't read the BookMyShow cinema API (blocked or erroring 3 times in a row). Check manually meanwhile!");
+    toAdmin("⚠️ Tracker can't read the BookMyShow cinema API (blocked or erroring 3 times in a row). Check manually meanwhile!" + why);
     warnedBlocked = true;
   }
   if (failStreak == 0 && warnedBlocked) {
@@ -523,9 +546,9 @@ void runChecks() {
   links.trim();
   seatsText = toStr(seatsSummary(CFG, results));
   classesText = toStr(classesSummary(results));
-  statusText = "📊 Status at " + nowText() + "\n\n" + toStr(summary) + "\n\n🎟 Book:\n" + links;
+  statusText = "📊 Status at " + nowText() + "\n\n" + toStr(summary) + why + "\n\n🎟 Book:\n" + links;
 
-  if (firstRun) {
+  if (firstRun && bad < checked) {  // only once BookMyShow has really answered, else a later success would announce every show as new
     toAdmin("👀 Doomsday tracker is live (ESP32).\n\n" + toStr(summary));
     ST.initialized = true;
     firstRun = false;
