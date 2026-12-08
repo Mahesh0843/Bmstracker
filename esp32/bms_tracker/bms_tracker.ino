@@ -281,7 +281,7 @@ bool tgSend(const std::string& chat, const String& text, int depth = 0) {
 
 void toAdmin(const String& text) { tgSend(adminId.c_str(), text); }
 
-void broadcast(const String& text) {
+int broadcast(const String& text) {
   std::vector<std::string> targets(subs.begin(), subs.end());
   int ok = 0;
   for (auto& c : targets) {
@@ -289,6 +289,7 @@ void broadcast(const String& text) {
     delay(60);
   }
   logln("Broadcast to " + String(ok) + "/" + String(targets.size()) + " subscribers");
+  return ok;
 }
 
 void handleMessage(const std::string& chat, String text) {
@@ -317,6 +318,10 @@ void handleMessage(const std::string& chat, String text) {
     tgSend(chat, seatsText);
   } else if (text == "/classes" && isAdmin) {
     tgSend(chat, "🎟 Seat classes seen (dearest first):\n" + classesText);
+  } else if (text == "/testalert" && isAdmin) {  // checks that alerts really reach every subscriber
+    int total = subs.size();
+    int ok = broadcast("🧪 Test alert from the Doomsday tracker. If you can read this, new-show alerts will reach you.");
+    tgSend(chat, "🧪 Test alert delivered to " + String(ok) + " of " + String(total) + " subscribers.");
   } else if (text == "/subs" && isAdmin) {
     tgSend(chat, "👥 " + String(subs.size()) + " subscribers");
   } else {
