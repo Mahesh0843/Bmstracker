@@ -9,25 +9,38 @@ timing** is added, with each theatre's own seat classes and prices. Commands: `/
 (`esp32/test`), and the sketch compiles for ESP32-S3 N16R8 in GitHub Actions.
 **Not yet verified:** running on a real board. Watch the first hour.
 
-## Flash it (needs a computer once, over USB)
+## Step 1: Flash it (laptop + USB-C cable)
 
-Easiest: download `bms_tracker.ino.merged.bin` from the latest *esp32-build* run on GitHub
-(Actions → latest run → Artifacts), then either:
+1. On GitHub open **Actions → latest `esp32-build` run → Artifacts**, download
+   `bms-tracker-esp32s3-n16r8` and unzip it. Inside is `bms_tracker.ino.merged.bin`.
+2. Plug the board into the laptop with a data-capable USB-C cable, using the port marked
+   **UART** (or COM). Not every cable carries data; if no port appears, try another cable.
+3. Flash with either:
+   - **Browser (no install):** open <https://espressif.github.io/esp-launchpad/> in Chrome or
+     Edge, click Connect, pick the board's port, choose the file at address `0x0`, click Program.
+   - **Command line:** `pip install esptool` then
+     `esptool.py --chip esp32s3 write_flash 0x0 bms_tracker.ino.merged.bin`
+4. If it won't connect: hold **BOOT**, tap **RST**, release BOOT, then try again.
+5. When it says done, unplug and replug (or press **RST**).
 
-- **Browser:** open <https://espressif.github.io/esp-launchpad/> in desktop Chrome/Edge,
-  connect the board, choose the file, address `0x0`, Program.
-- **Command line:** `pip install esptool` then
-  `esptool.py --chip esp32s3 write_flash 0x0 bms_tracker.ino.merged.bin`
+## Step 2: First-time setup (laptop or phone)
 
-Plug into the **UART** USB-C port. If it won't connect, hold **BOOT**, tap **RST**, release BOOT.
+1. Power the board (laptop USB is fine for now). On your phone or laptop join the Wi-Fi
+   **BMS-Tracker-Setup** and open any page (or go to 192.168.4.1).
+2. Enter: your home Wi-Fi name and password, your **bot token** (use a second bot, see Notes),
+   and your Telegram ID.
+3. Save. The board restarts, joins your Wi-Fi and messages you "👀 tracker is live".
+4. Open your bot in Telegram, send `/start`, then `/status` to check it answers.
 
-## First-time setup (from your phone)
-
-1. Power the board. Join the Wi-Fi **BMS-Tracker-Setup** and open any page.
-2. Enter: your home Wi-Fi name and password, your bot token, your Telegram ID.
-3. Save. It restarts, joins your Wi-Fi and messages you "tracker is live".
+After this it needs only power and Wi-Fi: unplug from the laptop and use any phone charger.
 
 To change Wi-Fi/bot settings later: hold **BOOT** while powering on for 3 seconds.
+
+## If something goes wrong
+
+Open the serial log while the board runs: Arduino IDE → Tools → Serial Monitor (115200 baud),
+or `python -m serial.tools.miniterm <port> 115200`. It prints each theatre check and any error.
+Copy that output to me and I can fix it quickly.
 
 ## Arduino IDE (if you edit the code)
 
