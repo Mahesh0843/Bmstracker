@@ -34,6 +34,8 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install esp32:esp32
           arduino-cli lib install "ArduinoJson@7.4.1"
+      - name: List board options (for debugging)
+        run: arduino-cli board details -b esp32:esp32:esp32s3 --list-configuration-options | grep -E "^(Partition|PSRAM|Flash Size|USB CDC)|^ +[A-Za-z0-9_]+ +.*(16|8M|OPI|Enabled|spiffs)" | head -60 || true
       - name: Compile for ESP32-S3 N16R8
         run: |
           arduino-cli compile \
